@@ -766,8 +766,35 @@ def build_prompt(step: StepResult, proof: CheckResult, profile: StudentProfile |
         u.append("This student usually needs all three hints: make hint 1 already name the exact thing to look "
                  "at on the line.")
     if feedback:
-        u.append("Your last hints were rejected: " + "; ".join(feedback[:4]) + ". Write new ones that avoid this.")
+        u.append("Your last hints were rejected. Write new ones, and this time:")
+        u += [f"- {line}" for line in _feedback_lines(feedback)]
     return [{"role": "system", "content": _system_prompt()}, {"role": "user", "content": "\n".join(u)}]
+
+
+def _feedback_lines(problems: list[str]) -> list[str]:
+    """Critic problems -> short instructions for the model's next attempt (deduplicated, at most 4)."""
+    out: list[str] = []
+    for p in problems:
+        rule = p.split(":", 1)[0]
+        quoted = re.findall(r"\"([^\"]+)\"", p)
+        if rule == "new_maths" and quoted:
+            line = f"do not write \"{quoted[0]}\"; ask the student to work it out instead"
+        elif rule == "fix":
+            line = "do not tell the student what to change; only ask questions" + (
+                f" (you wrote \"{quoted[0]}\")" if quoted else "")
+        elif rule == "lean":
+            line = "use plain maths, no code or Lean names"
+        elif rule == "question":
+            line = "end the evidence hint with a question"
+        elif rule == "evidence" and "too early" in p:
+            line = "keep the failing case out of the look hint"
+        elif rule == "evidence":
+            line = "the evidence hint must state the failing case exactly as given"
+        else:
+            line = "give exactly three different short hints"
+        if line not in out:
+            out.append(line)
+    return out[:4]
 
 
 _PREFIX_RE = re.compile(r"^\s*(?:hint\s*\d\s*[:.)\-–]\s*|\d\s*[.)]\s*)", re.I)

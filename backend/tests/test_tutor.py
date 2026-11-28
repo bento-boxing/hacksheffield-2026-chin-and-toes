@@ -383,7 +383,8 @@ def test_make_hints_regenerates_with_feedback_then_accepts(monkeypatch):
     monkeypatch.setattr(llm, "chat", fake)
     lad = tutor.make_hints(step(demo(), 5), demo(), mode="model")
     assert lad.source == "model" and lad.critic_rejections == 2
-    assert "rejected" in fake.calls[1][0][-1]["content"] and "base case" in fake.calls[1][0][-1]["content"]
+    second = fake.calls[1][0][-1]["content"]
+    assert "rejected" in second and "Add a base case" in second and 'do not write "n = 3"' in second
     assert fake.calls[1][1]["options"]["temperature"] > 0
 
 
