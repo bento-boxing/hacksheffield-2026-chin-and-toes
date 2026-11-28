@@ -1,0 +1,23 @@
+{
+  "id": "dst_lgt_w3_hanoi3",
+  "role": "Clean induction with powers of 3, all correct. Green ink (probably a copied model answer).",
+  "source": {
+    "pdf": "DST/LGT/DST LGT W3.pdf",
+    "pages": [
+      8
+    ],
+    "region": "top half"
+  },
+  "context": "r(1) = 2, r(n) = 3r(n−1) + 2",
+  "claim": "r(n) = 3ⁿ − 1 for all n ≥ 1",
+  "lines": [
+    "base: n = 1 , r(1) = 3¹ − 1 = 2",
+    "induction: if true for n = k, true for n = k+1:",
+    "r(k) = 3ᵏ − 1",
+    "r(k+1) = 3r(k) + 2",
+    "= 3(3ᵏ − 1) + 2",
+    "= 3ᵏ⁺¹ − 3 + 2 = 3ᵏ⁺¹ − 1"
+  ],
+  "known_issues": [],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

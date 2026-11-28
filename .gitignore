@@ -232,3 +232,13 @@ lean/check_*.lean
 !frontend/.env
 # pnpm keeps its package store here inside the dev container
 .pnpm-store/
+
+# sample handwritten notes for local testing only (personal coursework, not for the repo)
+handwritten_notes/
+
+# backend runtime data and caches
+backend/data/
+backend/.cache/
+.pytest_cache/
+# agent worktrees
+.claude/

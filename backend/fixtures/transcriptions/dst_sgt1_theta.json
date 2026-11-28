@@ -1,0 +1,27 @@
+{
+  "id": "dst_sgt1_theta",
+  "role": "Short exponent algebra with a genuine error that the marker missed.",
+  "source": {
+    "pdf": "DST/SGT/4CCS1DST_SGT_1.pdf",
+    "pages": [
+      3
+    ],
+    "region": "inside the box, part d); the green text above the box belongs to part c)"
+  },
+  "context": "Θ(g): there are c₁, c₂ > 0 and n₀ with 0 ≤ c₁·g(n) ≤ f(n) ≤ c₂·g(n) for all n ≥ n₀",
+  "claim": "2ⁿ = Θ(2ⁿ⁻¹), with c₁ = c₂ = 2, n₀ = 1",
+  "lines": [
+    "d) 2ⁿ = Θ(2ⁿ⁻¹)",
+    "c₁2ⁿ⁻¹ ≤ 2ⁿ",
+    "c₁2ⁿ × 2⁻¹ ≤ 2ⁿ",
+    "½c₁2ⁿ ≤ 2ⁿ",
+    "∴ c₁ = 2 means 2ⁿ ≤ 2ⁿ true for all n ≥ 0",
+    "2ⁿ ≤ c₂2ⁿ⁻¹",
+    "2ⁿ ≤ (c₂/2) × 2ⁿ⁻¹",
+    "c₂ = 2 means 2ⁿ ≤ 2ⁿ so true for all n ≥ 0   ∴ c₁ = c₂ = 2, n₀ = 1"
+  ],
+  "known_issues": [
+    "Line 7 is wrong: c₂·2ⁿ⁻¹ = (c₂/2)·2ⁿ, not (c₂/2)·2ⁿ⁻¹. With c₂ = 2 it reads 2ⁿ ≤ 2ⁿ⁻¹, which is false. Line 8 does not follow from it."
+  ],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

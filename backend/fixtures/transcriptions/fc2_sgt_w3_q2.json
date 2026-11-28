@@ -1,0 +1,31 @@
+{
+  "id": "fc2_sgt_w3_q2",
+  "role": "Clean polynomial induction, all correct. The easiest realistic proof for Lean.",
+  "source": {
+    "pdf": "FC2/SGT/FC2 W3 SGT.pdf",
+    "pages": [
+      2,
+      3
+    ],
+    "region": "p02 bottom half, p03 top 60%"
+  },
+  "context": "T(1) = 1, T(n) = T(n−1) + (3n−2)",
+  "claim": "T(n) ≥ ½(3n²−n) for all n ≥ 1",
+  "lines": [
+    "Base case: n=1, LHS=1",
+    "RHS = ½(3·1²−1) = ½(3−1) = 1",
+    "hence LHS ≥ RHS",
+    "Inductive step: Assume T(k) ≥ ½(3k²−k)",
+    "T(k+1) = T(k) + (3(k+1)−2)",
+    "≥ ½(3k²−k) + 3k+1",
+    "= ½(3k²−k+6k+2)",
+    "= ½(3k²+5k+2)",
+    "= ½(3k²+6k+3 −k−1)",
+    "= ½(3(k²+2k+1) − (k+1))",
+    "= ½(3(k+1)² − (k+1))",
+    "hence if true for k, then true for k+1.",
+    "Since true for n=1, by induction it must be true for ∀n ∈ ℕ⁺."
+  ],
+  "known_issues": [],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

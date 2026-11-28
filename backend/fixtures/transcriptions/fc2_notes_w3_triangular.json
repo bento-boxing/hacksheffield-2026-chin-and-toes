@@ -1,0 +1,28 @@
+{
+  "id": "fc2_notes_w3_triangular",
+  "role": "Clean polynomial induction with fractions, all correct.",
+  "source": {
+    "pdf": "FC2/Lecture Notes/FC2 W3.pdf",
+    "pages": [
+      7,
+      8
+    ],
+    "region": "p07 bottom (statement), p08 whole"
+  },
+  "context": "T(1) = 1, T(n) = T(n−1) + n",
+  "claim": "T(n) = (n² + n)/2 for all n ≥ 1",
+  "lines": [
+    "Base: T(1) = 1 (LHS)",
+    "T(1) = (1² + 1)/2 = 2/2 = 1 (RHS)",
+    "Inductive: T(k) = (k² + k)/2 assume holds.",
+    "T(k+1) = T(k) + (k+1)",
+    "= (k² + k)/2 + k+1",
+    "= (k² + k + 2k + 2)/2",
+    "= ((k² + 2k + 1) + (k+1))/2",
+    "= ((k+1)² + (k+1))/2"
+  ],
+  "known_issues": [
+    "Line 2 writes 'T(1) =' for the right-hand side of the claim; sloppy notation, not a maths error."
+  ],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

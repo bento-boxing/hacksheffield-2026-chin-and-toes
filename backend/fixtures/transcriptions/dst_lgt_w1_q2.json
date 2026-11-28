@@ -1,0 +1,21 @@
+{
+  "id": "dst_lgt_w1_q2",
+  "role": "Three-line big-O proof with explicit constants, correct.",
+  "source": {
+    "pdf": "DST/LGT/DST LGT W1.pdf",
+    "pages": [
+      1
+    ],
+    "region": "middle, question 2"
+  },
+  "context": "f = O(g): there are c > 0 and n₀ with f(n) ≤ c·g(n) for all n ≥ n₀",
+  "claim": "n² + 7n = O(n²), with c = 2 and n₀ = 7",
+  "lines": [
+    "2) n² + 7n = O(n²)",
+    "true: n² + 7n is bounded by a multiple of n², e.g.: c = 2 :  2n² ≥ n² + 7n",
+    "n(n − 7) ≥ 0",
+    "∴ n₀ ≥ 7"
+  ],
+  "known_issues": [],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

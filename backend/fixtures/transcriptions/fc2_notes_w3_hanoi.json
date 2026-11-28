@@ -1,0 +1,26 @@
+{
+  "id": "fc2_notes_w3_hanoi",
+  "role": "Clean induction with powers of 2, all correct.",
+  "source": {
+    "pdf": "FC2/Lecture Notes/FC2 W3.pdf",
+    "pages": [
+      5,
+      6
+    ],
+    "region": "p05 bottom (recurrence), p06 top 45%"
+  },
+  "context": "T(n) = 2T(n−1) + 1, T(1) = 1",
+  "claim": "T(n) = 2ⁿ − 1 for all n ≥ 1",
+  "lines": [
+    "Base: T(1) = 1 (LHS)",
+    "2¹ − 1 = 1 (RHS)",
+    "Inductive: Assume T(k) = 2ᵏ − 1 for some k ≥ 1",
+    "Now, T(k+1) = 2T(k) + 1",
+    "= 2(2ᵏ − 1) + 1",
+    "= 2·2ᵏ − 1",
+    "= 2ᵏ⁺¹ − 1",
+    "Q.E.D."
+  ],
+  "known_issues": [],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

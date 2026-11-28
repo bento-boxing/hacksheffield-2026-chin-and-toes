@@ -2,7 +2,7 @@
 
 import sys
 
-from lean_check import check_lean
+from margin.lean_runner import run_lean
 
 SOURCE = """\
 import Mathlib
@@ -10,8 +10,8 @@ import Mathlib
 example (n : ℕ) (h : 3 ≤ n) : 2 ≤ (n + 1 + 2) / 3 := by omega
 """
 
-result = check_lean(SOURCE)
-print("PASS" if result.ok else "FAIL", f"in {result.seconds:.1f}s")
-if result.output:
-    print(result.output)
-sys.exit(0 if result.ok else 1)
+run = run_lean(SOURCE)
+print("PASS" if run.clean else "FAIL", f"in {run.seconds:.1f}s")
+for m in run.messages:
+    print(f"{m.severity} line {m.line}: {m.text}")
+sys.exit(0 if run.clean else 1)

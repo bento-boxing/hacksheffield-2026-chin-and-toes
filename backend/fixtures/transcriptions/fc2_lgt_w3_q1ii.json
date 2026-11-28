@@ -1,0 +1,36 @@
+{
+  "id": "fc2_lgt_w3_q1ii",
+  "role": "Strong induction with logs and a ceiling, essentially correct. Hard for Lean automation.",
+  "source": {
+    "pdf": "FC2/LGT/FC2 W3 LGT.pdf",
+    "pages": [
+      8,
+      9
+    ],
+    "region": "p08 from 'ii)' down, p09 top two-thirds"
+  },
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≥ ½ log₂ n for all n ≥ 1",
+  "lines": [
+    "ii) Verify lower bound is T(n) ≥ ½ log₂ n  ∀n ≥ 1",
+    "Base case: T(1) = 1   (LHS)",
+    "½ log₂(1) = ½ × 0 = 0   (RHS)",
+    "1 ≥ 0, hence holds for n = 1",
+    "Inductive: Assume T(k) ≥ ½ log₂ k  ∀k ≤ n",
+    "T(n+1) = T(⌈(n+1)/3⌉) + 1",
+    "(n+1)/3 ≤ n, so",
+    "≥ ½ log(⌈(n+1)/3⌉) + 1",
+    "log is a monotonically increasing function, so since ⌈(n+1)/3⌉ ≥ (n+1)/3 → log(⌈(n+1)/3⌉) ≥ log((n+1)/3)",
+    "≥ ½ log((n+1)/3) + 1",
+    "≥ ½(2 + (log(n+1) − log(3)))",
+    "≥ ½(log₂(4) + log(n+1) − log(3))",
+    "≥ ½(log(n+1) + log(4/3))",
+    "Since log₂(4/3) > 0, so it follows that",
+    "≥ ½ log(n+1)"
+  ],
+  "known_issues": [
+    "Justifies using the hypothesis with '(n+1)/3 ≤ n' rather than the ceiling.",
+    "Several '≥' where '=' holds; not wrong."
+  ],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

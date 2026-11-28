@@ -1,0 +1,24 @@
+{
+  "id": "fc1_w5_q6",
+  "role": "Not an induction: plain arithmetic with binomial coefficients, all correct. Tests non-proof working.",
+  "source": {
+    "pdf": "FC1/SGT/FC1 Week 5 SGT.pdf",
+    "pages": [
+      7
+    ],
+    "region": "question 6 (EVERGREEN), middle of the page"
+  },
+  "context": "How many different words can be made by reordering the letters of EVERGREEN?",
+  "claim": "7560",
+  "lines": [
+    "6) EVERGREEN : 9 letters:",
+    "E : (9 choose 4) = 126",
+    "R : (5 choose 2) = 10",
+    "G : (3 choose 1) = 3",
+    "V : (2 choose 1) = 2",
+    "N : (1 choose 1) = 1",
+    "∴ 126 × 10 × 3 × 2 = 7560 words."
+  ],
+  "known_issues": [],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}

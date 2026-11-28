@@ -1,0 +1,34 @@
+{
+  "id": "fc2_sgt_w3_q3",
+  "role": "Strong induction with squared logs. Correct algebra, one unjustified step. Very hard for Lean automation.",
+  "source": {
+    "pdf": "FC2/SGT/FC2 W3 SGT.pdf",
+    "pages": [
+      3,
+      4
+    ],
+    "region": "p03 bottom 30%, p04 whole"
+  },
+  "context": "T(1) = 1, T(n) = 2T(⌈n/2⌉) + n log₂ n",
+  "claim": "T(n) ≥ ½ n log₂² n for all n ≥ 1",
+  "lines": [
+    "Base: T(1) = 1",
+    "½·1·log² 1 = ½·1·0 = 0",
+    "1 ≥ 0 hence true for n=1",
+    "Inductive: Assume T(k) ≥ ½ k log² k  ∀n ≤ k.",
+    "T(k+1) = 2T(⌈(k+1)/2⌉) + (k+1) log(k+1)",
+    "≥ 2T((k+1)/2) + (k+1) log(k+1)",
+    "≥ 2(½((k+1)/2) log²((k+1)/2)) + (k+1) log(k+1)",
+    "= ½(k+1)(log(k+1) − log(2))² + (k+1) log(k+1)",
+    "= ½(k+1)(2log(k+1) + (log(k+1) − 1)²)",
+    "= ½(k+1)(2log(k+1) + log²(k+1) − 2log(k+1) + 1)",
+    "= ½(k+1)(log²(k+1) + 1)",
+    "≥ ½(k+1) log²(k+1)",
+    "Hence T(n) ≥ ½ n log² n holds ∀n ≥ 1."
+  ],
+  "known_issues": [
+    "Line 4 writes the hypothesis with swapped variables ('∀n ≤ k').",
+    "Line 6 drops the ceiling, which assumes T is monotone and defined on non-integers."
+  ],
+  "transcribed_by": "survey subagent reading the page images; not independently verified"
+}
