@@ -1,0 +1,60 @@
+{
+  "id": "x_squared",
+  "context": "",
+  "claim": "If x² = x then x = 1",
+  "lines": [
+    "Suppose x² = x.",
+    "Dividing both sides by x, x = 1."
+  ],
+  "spec": {
+    "title": "x² = x ⇒ x = 1",
+    "binders": "(x : ℝ)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "x",
+        "type": "real"
+      }
+    ],
+    "goal": "x = 1",
+    "goal_readback": "x = 1",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "Suppose x² = x.",
+        "readback": "x² = x",
+        "kind": "assumption",
+        "lean": "x ^ 2 = x",
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "Dividing both sides by x, x = 1.",
+        "readback": "x = 1",
+        "kind": "claim",
+        "lean": "x = 1",
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "assumption"
+    },
+    {
+      "step": 2,
+      "status": "missing_condition",
+      "passes_with": "x != 0",
+      "counterexample_at": "x = 0"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": [
+      "x != 0"
+    ]
+  }
+}

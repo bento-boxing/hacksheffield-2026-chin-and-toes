@@ -1,0 +1,142 @@
+{
+  "id": "sgt1_theta",
+  "context": "Θ(g): there are c₁, c₂ > 0 and n₀ with 0 ≤ c₁·g(n) ≤ f(n) ≤ c₂·g(n) for all n ≥ n₀",
+  "claim": "2ⁿ = Θ(2ⁿ⁻¹), with c₁ = c₂ = 2, n₀ = 1",
+  "lines": [
+    "d) 2ⁿ = Θ(2ⁿ⁻¹)",
+    "c₁2ⁿ⁻¹ ≤ 2ⁿ",
+    "c₁2ⁿ × 2⁻¹ ≤ 2ⁿ",
+    "½c₁2ⁿ ≤ 2ⁿ",
+    "∴ c₁ = 2 means 2ⁿ ≤ 2ⁿ true for all n ≥ 0",
+    "2ⁿ ≤ c₂2ⁿ⁻¹",
+    "2ⁿ ≤ (c₂/2) × 2ⁿ⁻¹",
+    "c₂ = 2 means 2ⁿ ≤ 2ⁿ so true for all n ≥ 0   ∴ c₁ = c₂ = 2, n₀ = 1"
+  ],
+  "spec": {
+    "title": "DST SGT1 d): 2ⁿ = Θ(2ⁿ⁻¹)",
+    "binders": "(c₁ c₂ : ℝ) (n : ℕ) (hn : 1 ≤ n)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "c₁",
+        "type": "real"
+      },
+      {
+        "name": "c₂",
+        "type": "real"
+      },
+      {
+        "name": "n",
+        "type": "nat",
+        "min": 1
+      }
+    ],
+    "goal": null,
+    "goal_readback": "",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "d) 2ⁿ = Θ(2ⁿ⁻¹)",
+        "readback": "No claim: the statement to show.",
+        "kind": "note",
+        "lean": null,
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "c₁2ⁿ⁻¹ ≤ 2ⁿ",
+        "readback": "We need c₁·2ⁿ⁻¹ ≤ 2ⁿ.",
+        "kind": "note",
+        "lean": null,
+        "py": null
+      },
+      {
+        "step": 3,
+        "student_line": "c₁2ⁿ × 2⁻¹ ≤ 2ⁿ",
+        "readback": "c₁·2ⁿ⁻¹ = c₁·2ⁿ·2⁻¹",
+        "kind": "claim",
+        "lean": "c₁ * (2 : ℝ) ^ (n - 1) = c₁ * 2 ^ n * 2⁻¹",
+        "py": null
+      },
+      {
+        "step": 4,
+        "student_line": "½c₁2ⁿ ≤ 2ⁿ",
+        "readback": "c₁·2ⁿ·2⁻¹ = ½·c₁·2ⁿ",
+        "kind": "claim",
+        "lean": "c₁ * (2 : ℝ) ^ n * 2⁻¹ = 1 / 2 * c₁ * 2 ^ n",
+        "py": null
+      },
+      {
+        "step": 5,
+        "student_line": "∴ c₁ = 2 means 2ⁿ ≤ 2ⁿ true for all n ≥ 0",
+        "readback": "if c₁ = 2 then ½·c₁·2ⁿ = 2ⁿ",
+        "kind": "claim",
+        "lean": "c₁ = 2 → 1 / 2 * c₁ * (2 : ℝ) ^ n = 2 ^ n",
+        "py": null
+      },
+      {
+        "step": 6,
+        "student_line": "2ⁿ ≤ c₂2ⁿ⁻¹",
+        "readback": "We need 2ⁿ ≤ c₂·2ⁿ⁻¹.",
+        "kind": "note",
+        "lean": null,
+        "py": null
+      },
+      {
+        "step": 7,
+        "student_line": "2ⁿ ≤ (c₂/2) × 2ⁿ⁻¹",
+        "readback": "c₂·2ⁿ⁻¹ = (c₂/2)·2ⁿ⁻¹",
+        "kind": "claim",
+        "lean": "c₂ * (2 : ℝ) ^ (n - 1) = c₂ / 2 * 2 ^ (n - 1)",
+        "py": null
+      },
+      {
+        "step": 8,
+        "student_line": "c₂ = 2 means 2ⁿ ≤ 2ⁿ so true for all n ≥ 0   ∴ c₁ = c₂ = 2, n₀ = 1",
+        "readback": "if c₂ = 2 then (c₂/2)·2ⁿ⁻¹ = 2ⁿ",
+        "kind": "claim",
+        "lean": "c₂ = 2 → c₂ / 2 * (2 : ℝ) ^ (n - 1) = 2 ^ n",
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "note"
+    },
+    {
+      "step": 2,
+      "status": "note"
+    },
+    {
+      "step": 3,
+      "status": "verified"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "note"
+    },
+    {
+      "step": 7,
+      "status": "false"
+    },
+    {
+      "step": 8,
+      "status": "verified",
+      "depends_on": [
+        7
+      ]
+    }
+  ]
+}

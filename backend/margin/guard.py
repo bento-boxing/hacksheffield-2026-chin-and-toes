@@ -10,7 +10,7 @@ import re
 # Things that have no place in a proposition or a binder list. Lean can run arbitrary code at
 # elaboration time, so commands, tactic blocks, definitions and IO are all refused.
 _BANNED = re.compile(
-    r"#|:=|\bby\b|\bsorry\b|\bimport\b|\bopen\b|\brun_cmd\b|\bmacro\b|\belab\b|\bsyntax\b|\bunsafe\b"
+    r"#|:=|\bby\b|\bsorry\b|\bimport\b|\bopen\b|\brun_cmd\b|\bmacro\b|\belab\b|\bsyntax\b|(?i:unsafe)"
     r"|\bIO\b|\bdef\b|\btheorem\b|\blemma\b|\bexample\b|\binstance\b|\baxiom\b|\bset_option\b|\bnotation\b"
     r"|\battribute\b|\bnamespace\b|\bsection\b|\bend\b|\bdo\b|\bfrom\b|--|/-"
     # added by the checker: quotations/antiquotations, attributes, goal markers, term-level tactics and

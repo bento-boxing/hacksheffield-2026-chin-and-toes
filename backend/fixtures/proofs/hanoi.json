@@ -1,0 +1,135 @@
+{
+  "id": "hanoi",
+  "context": "T(n) = 2T(n−1) + 1, T(1) = 1",
+  "claim": "T(n) = 2ⁿ − 1 for all n ≥ 1",
+  "lines": [
+    "Base: T(1) = 1 (LHS)",
+    "2¹ − 1 = 1 (RHS)",
+    "Inductive: Assume T(k) = 2ᵏ − 1 for some k ≥ 1",
+    "Now, T(k+1) = 2T(k) + 1",
+    "= 2(2ᵏ − 1) + 1",
+    "= 2·2ᵏ − 1",
+    "= 2ᵏ⁺¹ − 1",
+    "Q.E.D."
+  ],
+  "spec": {
+    "title": "Towers of Hanoi",
+    "binders": "(T : ℕ → ℝ) (hT1 : T 1 = 1) (hT : ∀ m : ℕ, 2 ≤ m → T m = 2 * T (m - 1) + 1) (k : ℕ) (hk : 1 ≤ k)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "k",
+        "type": "nat",
+        "min": 1
+      }
+    ],
+    "goal": "T (k + 1) = (2 : ℝ) ^ (k + 1) - 1",
+    "goal_readback": "T(k+1) = 2^(k+1) − 1",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "Base: T(1) = 1 (LHS)",
+        "readback": "T(1) = 1",
+        "kind": "claim",
+        "lean": "T 1 = 1",
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "2¹ − 1 = 1 (RHS)",
+        "readback": "2¹ − 1 = 1",
+        "kind": "claim",
+        "lean": "(2 : ℝ) ^ 1 - 1 = 1",
+        "py": null
+      },
+      {
+        "step": 3,
+        "student_line": "Inductive: Assume T(k) = 2ᵏ − 1 for some k ≥ 1",
+        "readback": "T(k) = 2^k − 1",
+        "kind": "assumption",
+        "lean": "T k = (2 : ℝ) ^ k - 1",
+        "py": null
+      },
+      {
+        "step": 4,
+        "student_line": "Now, T(k+1) = 2T(k) + 1",
+        "readback": "T(k+1) = 2T(k) + 1",
+        "kind": "claim",
+        "lean": "T (k + 1) = 2 * T k + 1",
+        "py": null
+      },
+      {
+        "step": 5,
+        "student_line": "= 2(2ᵏ − 1) + 1",
+        "readback": "2T(k) + 1 = 2(2^k − 1) + 1",
+        "kind": "claim",
+        "lean": "2 * T k + 1 = 2 * ((2 : ℝ) ^ k - 1) + 1",
+        "py": null
+      },
+      {
+        "step": 6,
+        "student_line": "= 2·2ᵏ − 1",
+        "readback": "2(2^k − 1) + 1 = 2·2^k − 1",
+        "kind": "claim",
+        "lean": "2 * ((2 : ℝ) ^ k - 1) + 1 = 2 * (2 : ℝ) ^ k - 1",
+        "py": null
+      },
+      {
+        "step": 7,
+        "student_line": "= 2ᵏ⁺¹ − 1",
+        "readback": "2·2^k − 1 = 2^(k+1) − 1",
+        "kind": "claim",
+        "lean": "2 * (2 : ℝ) ^ k - 1 = (2 : ℝ) ^ (k + 1) - 1",
+        "py": null
+      },
+      {
+        "step": 8,
+        "student_line": "Q.E.D.",
+        "readback": "No claim: end of proof.",
+        "kind": "note",
+        "lean": null,
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "verified"
+    },
+    {
+      "step": 3,
+      "status": "assumption"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "verified"
+    },
+    {
+      "step": 7,
+      "status": "verified"
+    },
+    {
+      "step": 8,
+      "status": "note"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  }
+}

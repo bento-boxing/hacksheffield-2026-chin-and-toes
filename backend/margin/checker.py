@@ -59,6 +59,13 @@ macro "margin_core" : tactic => `(tactic| first
       | refine mul_left_cancel₀ (‹_› : (_ : ℕ) ≠ 0) ?_);
      (try ring_nf); (try ring_nf at *); (first | assumption | linarith); trace "MARGIN:cancel")
   | (field_simp; ring1; trace "MARGIN:field_simp")
+  -- ℕ subtraction such as 2 ^ (n - 1): write n = 1 + m (or 2 + m) using a hypothesis, then algebra.
+  -- (`rfl` patterns do not survive macro hygiene, hence the explicit subst.)
+  | ((first
+      | (obtain ⟨_, hsub⟩ := Nat.exists_eq_add_of_le ‹(1 : ℕ) ≤ _›; subst hsub)
+      | (obtain ⟨_, hsub⟩ := Nat.exists_eq_add_of_le ‹(2 : ℕ) ≤ _›; subst hsub));
+     simp only [Nat.add_sub_cancel_left] at *;
+     (first | ring1 | (field_simp; ring1) | linarith); trace "MARGIN:ring")
   | (have : (0:ℝ) < Real.log 2 := Real.log_pos (by norm_num);
      simp (disch := positivity) only [Real.logb, Real.log_mul, Real.log_div, Real.log_sqrt, Real.log_pow];
      field_simp; ring1; trace "MARGIN:log")
@@ -73,7 +80,7 @@ macro "margin_core" : tactic => `(tactic| first
   | (norm_num [*]; done; trace "MARGIN:norm_num")
   | (simp_all; done; trace "MARGIN:simp"))
 
-macro "margin_auto" : tactic => `(tactic| ((try casesm* _ ∧ _); first
+macro "margin_auto" : tactic => `(tactic| ((try intros); (try subst_vars); (try casesm* _ ∧ _); first
   | margin_core
   | (apply And.intro <;> ((repeat' apply And.intro) <;> margin_core))
   | fail "MARGIN:none"))
@@ -616,10 +623,24 @@ def _check(spec: ProofSpec, t0: float) -> CheckResult:
         else:
             status[k] = "not_justified"
 
+    # ------------------------------------------------ second order: a step "verified" only by contradiction
+    # A step that rests on a problem line and is itself numerically false is a problem for the lines after it.
+    shaky = []
+    for k in sorted(depends):
+        found = num.search(num.node(k), num.constraints_before(k, status, exclude=problem))
+        if found:
+            shaky.append(k)
+    recheck = {}
+    for k in passed_a:
+        before = [q for q in shaky if q < k]
+        if before and not depends.get(k):
+            recheck[k] = frozenset(before) | frozenset(p for p in problem if p < k)
+
     # ------------------------------------------------ reaches the claim
     reaches = None
+    excluded = {k for k in order if status.get(k) in ("false", "not_justified") and k in usable}
+    need_g2 = False
     if goal_ok:
-        excluded = {k for k in order if status.get(k) in ("false", "not_justified") and k in usable}
         g0 = out_a.get(("G0",))
         if not excluded:
             reaches = bool(g0 and g0.ok)
@@ -627,14 +648,22 @@ def _check(spec: ProofSpec, t0: float) -> CheckResult:
             reaches = bool(ok_b(("G1",)))
         elif g0 is not None and not g0.ok:
             reaches = False  # not even with every line assumed
-        elif lean_runs < 3:
-            f = _File()
-            f.example(("G2",), binders, hyps(None, excluded), spec.goal, "margin_auto", PASS_B_HEARTBEATS)
-            out_c, _ = _run(f)
-            lean_runs += 1
-            reaches = bool(out_c.get(("G2",)) and out_c[("G2",)].ok)
         else:
-            reaches = None
+            need_g2 = True
+    if (recheck or need_g2) and lean_runs < 3:
+        f = _File()
+        for k, rem in recheck.items():
+            f.example(("D2", k), binders, hyps(k, rem), usable[k], "margin_auto", PASS_B_HEARTBEATS)
+        if need_g2:
+            f.example(("G2",), binders, hyps(None, excluded), spec.goal, "margin_auto", PASS_B_HEARTBEATS)
+        out_c, _ = _run(f)
+        lean_runs += 1
+        for k in recheck:
+            o = out_c.get(("D2", k))
+            if not (o and o.ok):
+                depends[k] = sorted(q for q in shaky if q < k)
+        if need_g2:
+            reaches = bool(out_c.get(("G2",)) and out_c[("G2",)].ok)
 
     proved_under = []
     for k in order:
@@ -732,6 +761,6 @@ class _Numeric:
         if target is None or not self.variables:
             return None
         try:
-            return numeric.search(self.model, self.variables[:3], target, constraints, avoid)
+            return numeric.search(self.model, self.variables, target, constraints, avoid)
         except (numeric.Undefined, numeric.Unsupported, RecursionError):
             return None

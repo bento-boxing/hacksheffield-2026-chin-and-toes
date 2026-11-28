@@ -31,7 +31,7 @@ class Undefined(Exception):
 MAX_EXP = 4096  # largest exponent we will compute
 MAX_DEPTH = 300  # recursion depth for user functions
 MAX_WORK = 2_000_000  # total evaluation steps per search
-REAL_SAMPLES = (-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0)
+REAL_SAMPLES = (0.0, 1.0, -1.0, 2.0, 0.5, -0.5, 3.0, -2.0)  # small, simple values first
 NAT_LIMIT = 60
 QUANT_LIMIT = 60  # range for a bounded ∀/∃ over ℕ/ℤ inside a statement
 
@@ -1047,9 +1047,35 @@ class Found:
     text: str
 
 
+def free_vars(node, bound=frozenset()) -> set[str]:
+    """Names used as variables in a tree (function names and bound names excluded)."""
+    out: set[str] = set()
+    if not isinstance(node, tuple):
+        return out
+    k = node[0]
+    if k == "var":
+        return set() if node[1] in bound else {node[1]}
+    if k in ("forall", "exists"):
+        extra = free_vars(node[2][1], bound) if isinstance(node[2], tuple) else set()
+        return extra | free_vars(node[3], bound | {node[1]})
+    for part in node[1:]:
+        if isinstance(part, tuple):
+            out |= free_vars(part, bound)
+        elif isinstance(part, list):
+            for p in part:
+                out |= free_vars(p, bound)
+    return out
+
+
 def search(model: Model, variables: list[Var], target, constraints: list, avoid=None) -> Found | None:
     """Smallest assignment where every constraint is definitely true and `target` is definitely false.
-    `avoid` (optional): a condition that must be definitely false too (to break a side condition)."""
+    `avoid` (optional): a condition that must be definitely false too (to break a side condition).
+    Only variables the target (or the avoided condition) mentions are searched and reported; constraints
+    about other variables are dropped."""
+    wanted = free_vars(target) | (free_vars(avoid) if avoid is not None else set())
+    variables = [v for v in variables if v.name in wanted][:3]
+    names = {v.name for v in variables}
+    constraints = [c for c in constraints if free_vars(c) <= names]
     ev = Evaluator(model)
     model.work = 0
     model._memo = {}
