@@ -410,7 +410,9 @@ def polish_problems(
     flat = _norm_ws(body)
     if f"line {s.step}" not in flat.lower():
         problems.append(f"does not name line {s.step}")
-    must_keep = [s.student_line, s.counterexample or "", escalation.student_message]
+    # the line, the evidence, the student's own words and what they are asking for must all survive
+    must_keep = [s.student_line, s.counterexample or "", escalation.student_message,
+                 _ASK[escalation.trigger].format(n=s.step)]
     shown, _ = _working(proof, s.step)
     must_keep += [w.student_line for w in shown]
     for keep in must_keep:

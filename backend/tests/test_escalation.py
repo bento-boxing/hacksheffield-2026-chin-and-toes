@@ -270,6 +270,9 @@ def test_polish_check_rejects_additions():
     assert any("Lean" in p for p in polish_problems(b + "\n" + LEAN5 + "\n", d, esc, proof))
     assert any("dropped" in p for p in polish_problems(b.replace(CEX, "a small case"), d, esc, proof))
     assert any("dropped" in p for p in polish_problems(b.replace(MESSAGE, "I disagree."), d, esc, proof))
+    # the live qwen3:8b polish once dropped the student's request; that must be rejected
+    ask = "Could you tell me whether line 5 is correct as I wrote it?"
+    assert any("dropped: Could you tell me" in p for p in polish_problems(b.replace(ask, ""), d, esc, proof))
     assert polish_problems("", d, esc, proof) == ["empty"]
     # respacing and rewording the prose are fine
     ok = b.replace("I'd like your opinion on", "could you look at").replace("n ≥ 3.", "n≥3.")
@@ -480,3 +483,4 @@ def test_live_polish():
     # whichever path won, the result must be clean and carry the evidence
     assert_clean(out.body)
     assert CEX in out.body and MESSAGE in out.body
+    assert "Could you tell me whether line 5 is correct as I wrote it?" in out.body
