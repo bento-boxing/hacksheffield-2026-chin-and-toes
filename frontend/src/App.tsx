@@ -19,7 +19,7 @@ export default function App() {
           {result.steps.map((s) => (
             <li key={s.step}>
               {s.student_line} <strong>[{s.status}]</strong>
-              {s.reason && <div>{s.reason}</div>}
+              <div>{s.reason}</div>
             </li>
           ))}
         </ol>

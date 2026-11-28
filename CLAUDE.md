@@ -1,0 +1,128 @@
+# margin — project brief
+
+Hackathon project (HackSheffield 11, 24 hours, team of 2). Read this before making changes.
+
+## What it is
+A local-first tool that checks **handwritten maths proofs line by line**. A student photographs their working;
+the app reads it, turns each line into a Lean 4 claim, checks every step, and tells the student exactly which
+step fails and why, with a counterexample, using **hints, never the corrected proof**.
+Everything runs **offline on one ordinary laptop** (no GPU, no cloud APIs). Coursework never leaves the device.
+
+Demo story: a first-year proof by induction (see "Demo proof" below). Lean verifies most lines and flags one
+line as "missing case: only valid when n ≥ 3", with the counterexample n = 2.
+
+## Current state (Saturday 28 Nov, evening): scaffold only
+Everything below this section is **the plan**. Almost none of it is built yet. Update this section as things land.
+
+What exists:
+- `frontend/`: a placeholder page that lists the steps from `frontend/mocks/week3_proof.json` (mocks are on by
+  default, in `frontend/.env`). No real UI yet.
+- `backend/main.py`: `GET /health` works. `POST /check` is a stub that returns **501 "not implemented"**.
+  No agents, no checker, no model calls.
+- `backend/lean_check.py`: `check_lean(source)` writes a temporary file into `lean/`, runs `lake env lean` on it
+  and returns ok / output / seconds. It treats any `sorry` as a failure.
+- `backend/smoke_lean.py` and `backend/smoke_model.py`: smoke tests for Lean and for the model. Both pass.
+- `docs/api.md`: only the **per-step result format** is agreed. The request for `POST /check` and every other call
+  (read the photo, confirm lines, hints on demand, TA escalation, streaming) are **not designed yet**. Design them
+  in `docs/api.md` first; don't assume one call does everything.
+
+Measured on the demo laptop (CPU only), so plan around these:
+- **Lean:** one `lake env lean` run on a file with `import Mathlib` takes 3–4 s back to back and about 24 s after
+  a few idle minutes. So don't start one Lean run per tactic or per line: put the whole proof in one file and try
+  the tactics inside it (e.g. `first | norm_num | ring | omega | ...`).
+- **`qwen3:8b`:** about 8 tokens/s. About 11 s to load when cold, then 1.5 s for a one-sentence reply.
+- **`qwen3-vl:2b`:** about 18 s to load, and 34 s for the first request with a new image. `"think": false` did
+  not seem to stop it thinking (357 tokens generated for a one-sentence answer). Handwriting accuracy is untested:
+  it has only been tried on a plain coloured square.
+- **RAM:** both models loaded together take about 8 GB.
+- Lean is pinned to `v4.37.0-rc1` with a matching mathlib. **Don't run `lake update`**: it re-downloads several GB.
+
+Run (inside the dev container):
+```
+cd backend && .venv/bin/uvicorn main:app --reload --port 8000
+cd frontend && VITE_USE_MOCKS=false pnpm dev
+backend/.venv/bin/python backend/smoke_lean.py     # from the repo root
+backend/.venv/bin/python backend/smoke_model.py
+```
+
+## What we're judged on (keep these in mind when choosing what to build)
+- **Main track, theme "Off The Grid":** local-first, private, works with Wi-Fi off. Demo it with Wi-Fi off.
+- **Reply "AI on Campus" track** (our priority): learning/assessment, judged on originality (30%), relevance (20%),
+  industry application (20%), UX (15%), presentation (10%), security/resilience (5%). They want **real agents**:
+  an orchestrator with a plan/act/observe loop and step budget, tools, memory, code-enforced guardrails, logging.
+  Bonus marks: multi-agent roles, dynamic adaptation, human-in-the-loop (inspect/override/resume), observability.
+  Their key question: "does it help someone think, or think for them?"
+
+## Pipeline and agents
+Agents are **roles with their own prompts and tools**, not separate models. All text agents share one model.
+
+1. **Supervisor**: orchestrates the run, enforces a step budget, routes between agents, triggers escalation.
+2. **Vision agent**: photo → numbered lines. Transcribes **verbatim and never corrects maths**. Flags unclear or
+   suspicious lines (e.g. `T(n)` where neighbours use `T(n+1)`) for the student to decide. Never guesses.
+3. **Student confirm step (human checkpoint)**: the student fixes or accepts each line before checking.
+4. **Lean agent**: formalises the whole proof in **one model call** (theorem + each line as a `have hK`), plus a
+   plain-English read-back of each step. Compiles; on a Lean *syntax/elaboration* error, feeds the error back and
+   repairs, **max 3 attempts**. Never blames the student for a translation failure.
+5. **Checker (deterministic code, not AI)**: checks each step **assuming the earlier steps hold**, so one mistake
+   doesn't cascade. Tries tactics in order: `norm_num`, `ring`, `omega`, `linarith`, `nlinarith`, `simp`, `decide`.
+   If all fail: retry with common side conditions (`n ≥ 1`, `n ≥ 3`, `n ≠ 0`, `x ≠ 0`, `x > 0`) → if one passes,
+   status `missing_condition`. Then counterexample search (numeric evaluation in Python for small values) →
+   `false` with the counterexample. Otherwise `not_justified`. Also check the last step actually reaches the claim.
+6. **Tutor agent**: writes a **3-level hint ladder** from the structured result (nudge → pointer → show evidence).
+   Adapts to the student: if they keep asking for more hints or repeat a mistake type, change approach.
+7. **Critic agent**: rejects any hint that contains the corrected line or full fix; tutor regenerates.
+8. **TA agent**: drafts an email to the TA/lecturer when an escalation trigger fires. The **student reviews and sends**.
+   TA review screen lets the TA inspect a step, override the verdict ("this step is fine"), and the student resumes.
+
+Escalation triggers (in code): a step stays `not_justified` after the Lean agent's retries; the student has used
+all 3 hints and is still stuck; the student disputes a verdict.
+
+Statuses (the only things students see; **never show raw Lean errors**):
+`verified` (say which tactic/reason: algebra, log rules, integer arithmetic) · `false` (counterexample) ·
+`missing_condition` (passes with condition X) · `not_justified` ("add a step") · `unreadable` (the handwriting
+could not be read) · `translation_failed` (we could not turn the line into Lean; not the student's fault) ·
+`assumption` (the student's hypothesis).
+
+Memory: per-student record of mistake types (e.g. "hypothesis used outside its range", "divided by a variable that
+could be 0") → "pattern spotted" + targeted practice questions.
+
+Observability: log each agent's time, retries, and critic rejections; show a small panel in the UI.
+
+## Models (via Ollama at `$MODEL_URL`)
+- `qwen3-vl:2b`: vision agent. Send `"keep_alive": 0` so it unloads right after reading (RAM is tight).
+- `qwen3:8b`: all text agents. Always send `"think": false` (thinking is far too slow on CPU). Fallback: `qwen3:4b`.
+- Experiment: `qwen3.5:4b` (multimodal) could replace both. Only switch if it reads handwriting better.
+- Keep model calls to a minimum: about 2 per proof (read, formalise) plus hints on demand. Lean does the proving.
+- No prover models (too slow on CPU). No cloud APIs, ever.
+
+## Hardware constraints
+Demo runs on one Linux laptop: 16 GB RAM, CPU only. The dev container is capped at 8 GB; Ollama runs in its own
+container. Stream progress to the UI (SSE or WebSocket) so slow steps still feel alive.
+
+## Repo layout and ownership
+- `backend/`: FastAPI (Python). Agents, checker, Lean runner, `POST /check`. Owner: Ella.
+- `lean/`: Lean 4 + mathlib project used by the checker. Owner: Ella.
+- `frontend/`: Vite + React + TS (pnpm). Owner: teammate (develops on Windows, natively, without the container).
+  `VITE_USE_MOCKS=true` uses `frontend/mocks/*.json`; `false` calls `http://localhost:8000`.
+- `docs/api.md`: the API contract. **Any change to the JSON format goes into `docs/api.md` and the mock files
+  first, then the code.**
+
+## Dev environment
+- Ella works in the dev container (`.devcontainer/`, **read-only inside the container**; edit from the host and
+  rebuild). `bash .devcontainer/post-create.sh` (re)installs dependencies and mathlib; safe to rerun.
+- The teammate runs only the frontend on Windows: `cd frontend && pnpm install && pnpm dev`.
+- Don't add system packages at runtime (no sudo). If one is needed, say so; it goes in the Dockerfile.
+
+## Demo proof (FC2 Week 3, Q1 iii)
+Claim: `T(n) ≤ 2 log₂ n` for all `n ≥ 2`, where `T(1) = 1`, `T(n) = T(⌈n/3⌉) + 1`.
+Strong induction; line 5 applies the hypothesis at `k = ⌈(n+1)/3⌉`. When `n = 2`, `k = 1`, and
+`T(1) = 1 > 0 = 2 log₂ 1`, so the step is only valid for `n ≥ 3` (missing base case). The claim itself still holds
+(`T(3) = 2 ≤ 3.17`). Logs and ceilings are hard for Lean automation; it's fine to detect this case by numeric
+evaluation of `T` and the bound for small `n`. Second demo idea: "x² = x ⇒ x = 1" (divides by x; missing `x ≠ 0`).
+The expected result for this proof, all 8 lines, is in `frontend/mocks/week3_proof.json`.
+
+## Priorities if short on time (cut in this order)
+1. Observability panel 2. Memory / patterns 3. Critic agent (fall back to a simple code check)
+4. The `qwen3.5` experiment.
+Never cut: the confirm step, the Lean check, the missing-condition result, the TA escalation.
+Features freeze at 8am Sunday; after that, only fix bugs on the demo proofs.

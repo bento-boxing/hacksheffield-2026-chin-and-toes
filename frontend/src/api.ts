@@ -6,6 +6,7 @@ export type StepStatus =
   | 'missing_condition'
   | 'not_justified'
   | 'unreadable'
+  | 'translation_failed'
   | 'assumption'
 
 export interface StepResult {
@@ -13,7 +14,7 @@ export interface StepResult {
   student_line: string
   readback: string
   status: StepStatus
-  reason: string | null
+  reason: string
   counterexample: string | null
   passes_with: string | null
   hints: string[]
