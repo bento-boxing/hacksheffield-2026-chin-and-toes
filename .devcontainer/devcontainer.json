@@ -1,0 +1,53 @@
+{
+  "name": "margin",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    // Node 24 (LTS) with pnpm for the web frontend. Pin pnpm in package.json's "packageManager" once it exists.
+    "ghcr.io/devcontainers/features/node:1": { "version": "24", "pnpmVersion": "latest" },
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+  // From the host filesystem, only this folder and the mounts below are visible inside the container.
+  "mounts": [
+    // Claude login and session history, kept in a Docker volume so you only log in once
+    "source=margin-claude,target=/home/vscode/.claude,type=volume",
+    // Lean toolchains (installed by elan), kept in a Docker volume so rebuilds don't download them again
+    "source=margin-elan,target=/home/vscode/.elan,type=volume",
+    // This config folder, read-only, so nothing inside the container can change how the container is built.
+    // Edit these files from a local (non-container) VS Code window.
+    "source=${localWorkspaceFolder}/.devcontainer,target=${containerWorkspaceFolder}/.devcontainer,type=bind,readonly"
+  ],
+  // No root inside the running container, and a memory cap so a runaway process can't stall the host.
+  // If the container fails to start, remove "--cap-drop=ALL" first.
+  "runArgs": ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=8g"],
+  // Install dependencies built for the container, replacing any copied from the host.
+  // Also installs Lean and mathlib. See post-create.sh; each step is skipped until the file it needs exists.
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [
+    // Vite dev server (web frontend)
+    5173,
+    // FastAPI backend (agents, Lean checks)
+    8000
+  ],
+  "remoteEnv": {
+    // Fine-grained GitHub token for this repository only, taken from the host's environment (never a file
+    // in the project). Export MARGIN_GH_TOKEN on the host (e.g. in ~/.bashrc) and start VS Code
+    // from a terminal, so the variable is in its environment.
+    "GH_TOKEN": "${localEnv:MARGIN_GH_TOKEN}",
+    // Lean's tools (elan, lake, lean) on the PATH
+    "PATH": "${containerEnv:PATH}:/home/vscode/.elan/bin",
+    // Ollama runs in its own container on the host, published only on Docker's internal bridge address
+    // (not on Wi-Fi). Not a secret. Check the address on the host with: ip -4 addr show docker0
+    "MODEL_URL": "http://172.17.0.1:11434"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["anthropic.claude-code"],
+      // Owner's choice (2026-11-15): inside this container Claude Code starts with no approval prompts.
+      // The container is the boundary. Remove these two lines to go back to being asked.
+      "settings": {
+        "claudeCode.allowDangerouslySkipPermissions": true,
+        "claudeCode.initialPermissionMode": "bypassPermissions"
+      }
+    }
+  }
+}
