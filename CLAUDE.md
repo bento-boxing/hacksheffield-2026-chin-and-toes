@@ -11,39 +11,52 @@ Everything runs **offline on one ordinary laptop** (no GPU, no cloud APIs). Cour
 Demo story: a first-year proof by induction (see "Demo proof" below). Lean verifies most lines and flags one
 line as "missing case: only valid when n ≥ 3", with the counterexample n = 2.
 
-## Current state (Saturday 28 Nov, evening): scaffold only
-Everything below this section is **the plan**. Almost none of it is built yet. Update this section as things land.
+## Current state (Saturday 28 Nov, late evening): backend built, frontend to do
+The backend half of the plan below is built, tested and reviewed, on branch `backend-dev` (not yet on `main`).
+The frontend is still the placeholder page. Update this section as things land.
 
-What exists:
-- `frontend/`: a placeholder page that lists the steps from `frontend/mocks/week3_proof.json` (mocks are on by
-  default, in `frontend/.env`). No real UI yet.
-- `backend/main.py`: `GET /health` works. `POST /check` is a stub that returns **501 "not implemented"**.
-  No agents, no checker, no model calls.
-- `backend/lean_check.py`: `check_lean(source)` writes a temporary file into `lean/`, runs `lake env lean` on it
-  and returns ok / output / seconds. It treats any `sorry` as a failure.
-- `backend/smoke_lean.py` and `backend/smoke_model.py`: smoke tests for Lean and for the model. Both pass.
-- `docs/api.md`: only the **per-step result format** is agreed. The request for `POST /check` and every other call
-  (read the photo, confirm lines, hints on demand, TA escalation, streaming) are **not designed yet**. Design them
-  in `docs/api.md` first; don't assume one call does everything.
+What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract: `docs/api.md`):
+- `backend/margin/checker.py`: checks every line with Lean, assuming the lines above it as written. Verdicts,
+  missing conditions with counterexamples, which earlier problem line a line rests on (`depends_on`), and what
+  the proof establishes (`reaches_claim`, `proved_under`).
+- `backend/margin/lean_agent.py`: confirmed lines → Lean statements with `qwen3:8b`, a compile check, up to two
+  repairs. `MARGIN_GOLDEN=1` uses a stored formalisation for a known proof (`backend/fixtures/proofs/`).
+- `backend/margin/vision.py`: photos → numbered lines with `qwen3-vl:2b`, flags, fallback to typed input.
+- `backend/margin/tutor.py`: three hints per problem line, a code critic that rejects anything giving the fix
+  away, deterministic template hints (`MARGIN_HINTS=template`), mistake types, practice questions.
+- `backend/margin/escalation.py`: escalation rules, the email to the TA (template), mailto/.eml hand-over,
+  TA override.
+- `backend/margin/supervisor.py` + `backend/main.py`: sessions, the plan/act/observe loop with a budget, human
+  checkpoints enforced in code, run log, memory, server-sent progress events. 17 endpoints.
+- `frontend/mocks/api/`: one mock per API response, **generated from the real backend** by
+  `backend/tools/make_mocks.py`. The frontend builds from these and `docs/api.md`.
+- `frontend/`: still only the placeholder page.
+
+The demo proof is `backend/fixtures/transcriptions/demo_q1iii_tidy.json` (8 lines). Through the real API it
+gives: line 5 "only holds when n ≥ 3", counterexample at n = 2; line 6 a valid step that rests on line 5; the
+proof holds for n ≥ 3 only.
 
 Measured on the demo laptop (CPU only), so plan around these:
-- **Lean:** one `lake env lean` run on a file with `import Mathlib` takes 3–4 s back to back and about 24 s after
-  a few idle minutes. So don't start one Lean run per tactic or per line: put the whole proof in one file and try
-  the tactics inside it (e.g. `first | norm_num | ring | omega | ...`).
-- **`qwen3:8b`:** about 8 tokens/s. About 11 s to load when cold, then 1.5 s for a one-sentence reply.
-- **`qwen3-vl:2b`:** about 18 s to load, and 34 s for the first request with a new image. `"think": false` did
-  not seem to stop it thinking (357 tokens generated for a one-sentence answer). Handwriting accuracy is untested:
-  it has only been tried on a plain coloured square.
-- **RAM:** both models loaded together take about 8 GB.
+- **Check:** about 17-21 s for the demo proof (two Lean runs) once Lean is warm; the server warms Lean at
+  start (25 s cold). Under load it can take over a minute.
+- **Formalise, live:** 2.5 to 3 minutes for 8 lines with `qwen3:8b`, plus up to two repairs. A fully live run
+  of a short proof took 139 s end to end. With the stored formalisation it is instant.
+- **Handwriting:** `qwen3-vl:2b` takes about 45 s per page and gets about a third of lines exactly right on
+  full proofs; some misreads change the maths without a flag. Short, neat proofs read at 94-97%. **Plan the demo
+  around typed or pre-confirmed lines**; the confirm step is essential.
+- **Hints:** template hints are instant and better than the model's for the demo line. The model path takes
+  12-40 s per attempt and is often rejected by the critic for working the answer out for the student.
+- **RAM:** both models loaded together take about 8 GB; one Lean run maps about 4 GB.
 - Lean is pinned to `v4.37.0-rc1` with a matching mathlib. **Don't run `lake update`**: it re-downloads several GB.
 
 Run (inside the dev container):
 ```
-cd backend && .venv/bin/uvicorn main:app --reload --port 8000
+cd backend && MARGIN_GOLDEN=1 MARGIN_HINTS=template .venv/bin/uvicorn main:app --port 8000
 cd frontend && VITE_USE_MOCKS=false pnpm dev
-backend/.venv/bin/python backend/smoke_lean.py     # from the repo root
-backend/.venv/bin/python backend/smoke_model.py
+cd backend && .venv/bin/python -m pytest -q -m "not model and not lean"    # fast tests
 ```
+`MARGIN_GOLDEN=1 MARGIN_HINTS=template` is the demo-safe setting: the demo proof then needs no model call.
+Leave both off to exercise the live model path.
 
 ## What we're judged on (keep these in mind when choosing what to build)
 - **Main track, theme "Off The Grid":** local-first, private, works with Wi-Fi off. Demo it with Wi-Fi off.
@@ -81,7 +94,7 @@ Statuses (the only things students see; **never show raw Lean errors**):
 `verified` (say which tactic/reason: algebra, log rules, integer arithmetic) · `false` (counterexample) ·
 `missing_condition` (passes with condition X) · `not_justified` ("add a step") · `unreadable` (the handwriting
 could not be read) · `translation_failed` (we could not turn the line into Lean; not the student's fault) ·
-`assumption` (the student's hypothesis).
+`assumption` (the student's hypothesis) · `note` (a heading or comment; nothing to check).
 
 Memory: per-student record of mistake types (e.g. "hypothesis used outside its range", "divided by a variable that
 could be 0") → "pattern spotted" + targeted practice questions.
@@ -126,7 +139,7 @@ escalation) in `docs/api.md`, and write one mock file for each. Until those exis
 If 2 or 3 fails, the fallback for the demo is typed input or a pre-confirmed transcription. Decide that early.
 
 **Teammate (frontend, mocks only):**
-- The screens: photo upload, the confirm-lines step, the results view with all seven statuses, the hint ladder
+- The screens: photo upload, the confirm-lines step, the results view with all eight statuses and the "rests on line K" state, the hint ladder
   revealed one hint at a time, dispute and email review, the TA override view, progress display.
 - More mock files: one per status, plus the second demo proof (x² = x), so every state can be built without
   the backend.
