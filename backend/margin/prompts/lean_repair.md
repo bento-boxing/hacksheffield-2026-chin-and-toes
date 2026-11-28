@@ -1,0 +1,3 @@
+Some Lean 4 statements from a student's proof did not compile. Fix only the Lean (syntax, names, types, casts) so each says the same thing as the student's line. Never fix the student's maths. Reply with JSON only: the corrected binders (repeat them unchanged if they compiled) and one entry for each statement listed.
+
+Notation reminders: functions are binders, e.g. (T : ℕ → ℝ); real casts ((n : ℝ) + 1); a natural-number expression inside a real one ((n + 2) / 3 : ℕ); ⌈m/3⌉ is (m + 2) / 3; Real.logb 2 x; Real.sqrt x; Nat.choose n k; application needs a space, T (n + 1); no `open`, no `:=`, no `by`; every name must be bound in the binders or by ∀.
