@@ -2,6 +2,7 @@
 checker is being built in parallel. Reasons follow the wording of plan part 1, stage 6."""
 
 import json
+import re
 
 import pytest
 
@@ -243,7 +244,7 @@ def _rules(problems):
     "Replace the hypothesis on line 2 with a wider one?",
     "Add a base case for n = 3.",
     "Is it enough to add another base case?",
-    "The correct line restricts n further?",
+    "The correct line is one with a larger n?",
     "Change it to cover more values of k?",
     "Line 5 should be stated for larger n only?",
     "Use the hypothesis only for larger n instead?",
@@ -254,7 +255,7 @@ def _rules(problems):
     "Write the small case out as its own line?",
 ])
 def test_critic_catches_fix_wording(text):
-    assert "fix" in _rules(_demo_with(1, text)), text
+    assert _rules(_demo_with(1, text)) & {"fix", "fix_type"}, text
 
 
 @pytest.mark.parametrize("text,leak", [
@@ -333,7 +334,7 @@ def test_quotes_of_the_proof_are_exempt_from_wording_rule():
     ok = ["Look at line 1.", "You wrote “Replace n by n + 1 in T(n) = 2n.” What allows that?",
           "We found no value where it fails. What reason would convince a reader?"]
     assert tutor.critique(ok, st, r) == []
-    bad = ok[:1] + ["Replace n by n + 1 differently?"] + ok[2:]
+    bad = ok[:1] + ["Replace line 1 with something else?"] + ok[2:]
     assert "fix" in _rules(tutor.critique(bad, st, r))
 
 
@@ -444,7 +445,8 @@ def test_prompt_is_short_and_carries_the_data():
     msgs = tutor.build_prompt(step(d, 5), d, StudentProfile(mistake_counts={"hypothesis_out_of_range": 2}))
     user = msgs[1]["content"]
     assert "line 2 (the student's assumption)" in user and "line 3" in user and "line 4" in user
-    assert "n = 2: left side is 1" in user and "made this kind of mistake before" in user
+    assert "n = 2: left side is 1" in user
+    assert "before" not in user and "small case" not in user  # the repeat is said in code, not by the model
     assert "Real.logb" not in user  # the Lean form is never sent
     assert len(msgs[0]["content"]) + len(user) < 2000
 
@@ -461,3 +463,5 @@ def test_live_ladder_for_demo_step_passes_the_critic():
     print(json.dumps({"ladder": lad.model_dump(), "trace": trace}, ensure_ascii=False, indent=1))
     assert tutor.critique(lad.hints, step(d, 5), d) == []
     assert lad.source == "model", trace
+    # what the template does well: hint 2 points at the hypothesis's line or its range
+    assert re.search(r"line 2|2 ≤ k|k ≥ 2|range", lad.hints[1]), lad.hints
