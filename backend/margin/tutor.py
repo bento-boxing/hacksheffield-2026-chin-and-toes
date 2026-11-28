@@ -456,6 +456,11 @@ def critique(hints: list[str], step: StepResult, proof: CheckResult) -> list[str
         keys1 = {a.key() for a in _maths(clean[0])[0]}
         keys3 = {a.key() for a in _maths(clean[2])[0]}
         missing = [a.raw for a in evidence if a.key() not in keys3]
+        # "n = 2: left side is 1, right side is 0" -> hint 3 must also show the two values
+        sides = re.search(r":\s*left side is (.+?), right side is (.+?)\.?\s*$", step.counterexample or "")
+        for v in (sides.groups() if sides else ()):
+            if not re.search(rf"(?<![\w.]){re.escape(v.strip())}(?![\w]|\.\d)", clean[2]):
+                missing.append(f"the value {v.strip()}")
         if missing:
             problems.append(f"evidence: hint 3 must show the failing case ({', '.join(missing)})")
         early = [a.raw for a in evidence if a.key() in keys1]
@@ -760,8 +765,8 @@ def build_prompt(step: StepResult, proof: CheckResult, profile: StudentProfile |
     if c.mistake:
         u.append(f"Kind of mistake: {MISTAKE_LABELS[c.mistake]}.")
     if c.repeat:
-        u.append("The student has made this kind of mistake before: say so in hint 1, and make hint 1 ask them "
-                 "to try a small case by hand (do not give the failing case yet).")
+        u.append("The student has made this kind of mistake before: make hint 1 ask them to try a small case "
+                 "by hand (do not give the failing case yet).")
     if c.concrete:
         u.append("This student usually needs all three hints: make hint 1 already name the exact thing to look "
                  "at on the line.")
@@ -841,6 +846,7 @@ def make_hints(
     if mode == "template" or step.status not in HINTABLE:
         return HintLadder(hints=template, source="template", seconds=time.perf_counter() - start)
 
+    ctx = _context(step, proof, profile, profile_includes_this_step)
     rejections = 0
     feedback: list[str] | None = None
     for attempt in range(MAX_ATTEMPTS):
@@ -860,6 +866,9 @@ def make_hints(
         entry.update(seconds=round(reply.seconds, 2), prompt_tokens=reply.prompt_tokens,
                      output_tokens=reply.output_tokens, cached=reply.cached)
         hints = parse_reply(reply.text)
+        if hints and len(hints) == 3 and ctx.repeat:
+            # The repeat is decided in code and said in code: the model does not reliably follow it.
+            hints[0] = f"Pattern spotted: you have made this kind of mistake before ({MISTAKE_LABELS[ctx.mistake]}). {hints[0]}"
         problems = critique(hints, step, proof) if hints is not None else ["the reply was not three hints in JSON"]
         entry.update(hints=hints if hints is not None else reply.text[:300], problems=problems)
         if trace is not None:

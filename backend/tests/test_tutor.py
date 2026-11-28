@@ -307,6 +307,23 @@ def test_critic_shape_rules():
     assert "evidence" in _rules(early) and "too early" in " ".join(early)
 
 
+def test_evidence_must_show_the_values():
+    """Live qwen3:8b ladders that passed before this rule: the failing case named, but no evidence shown."""
+    s = slip()
+    live = ["Look at line 9 and how it connects to the previous lines.",
+            "Did you simplify the expression in line 8 to get line 9?",
+            "Try substituting k = 1 into line 7: = ½(3k²−k+6k+2). What value do you get?"]
+    problems = tutor.critique(live, step(s, 9), s)
+    assert any("the value 5" in p and "the value 5.5" in p for p in problems), problems
+    live[2] = "Try k = 1: the left side is 5 but the right side is 5.5. Which term makes the difference?"
+    assert tutor.critique(live, step(s, 9), s) == []
+    d = demo()
+    weak = ["Look at line 5 and the induction hypothesis you stated in line 2.",
+            "Does the induction hypothesis apply to all values of k up to n, or only under certain conditions?",
+            "Try n = 2 by hand: what is T(n+1) and what does the induction hypothesis say about T(k)?"]
+    assert "evidence" in _rules(tutor.critique(weak, step(d, 5), d))
+
+
 def test_quotes_of_the_proof_are_exempt_from_wording_rule():
     r = CheckResult(steps=[
         S(1, "Replace n by n + 1 in T(n) = 2n.", "T(n+1) = 2(n+1)", "not_justified",
@@ -376,6 +393,13 @@ def test_make_hints_accepts_a_good_model_ladder(monkeypatch):
     assert lad.source == "model" and lad.critic_rejections == 0 and lad.hints[0] == GOOD["look"]
     assert fake.calls[0][1]["role"] == "tutor" and fake.calls[0][1]["format"]["required"] == ["look", "check", "evidence"]
     assert trace[0]["problems"] == [] and trace[0]["output_tokens"] == 90
+
+
+def test_make_hints_says_repeat_in_code(monkeypatch):
+    monkeypatch.setattr(llm, "chat", FakeModel([GOOD]))
+    p = StudentProfile(mistake_counts={"hypothesis_out_of_range": 2})
+    lad = tutor.make_hints(step(demo(), 5), demo(), p, mode="model")
+    assert lad.source == "model" and lad.hints[0].startswith("Pattern spotted:") and GOOD["look"] in lad.hints[0]
 
 
 def test_make_hints_regenerates_with_feedback_then_accepts(monkeypatch):
