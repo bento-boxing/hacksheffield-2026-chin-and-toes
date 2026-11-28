@@ -470,6 +470,90 @@ def realify(stmt: str, functions: list[str]) -> str:
     return " ∧ ".join(out)
 
 
+def fix_rounding(s: str) -> str:
+    """⌈X / d⌉ -> (X + (d-1)) / d and ⌊X / d⌋ -> X / d, in ℕ. The model writes ⌈ ⌉ despite the notation
+    sheet, and Lean reads it as Int.ceil, which does not fit a function on ℕ."""
+    def repl(m: re.Match) -> str:
+        open_, inner, close = m.group(1), m.group(2).strip(), m.group(3)
+        mm = re.match(r"^(.*?)\s*/\s*(\d+)$", inner)
+        if not mm or "/" in _top_level(mm.group(1)):
+            return m.group(0)
+        x, d = mm.group(1).strip(), int(mm.group(2))
+        if x.startswith("(") and x.endswith(")") and _split_top(x[1:-1], ",") == [x[1:-1].strip()] \
+                and _top_level(x[1:-1]).count("(") == 0 and x.count("(") == 1:
+            x = x[1:-1].strip()
+        body = f"({x} + {d - 1}) / {d}" if open_ == "⌈" and d > 1 else f"{x} / {d}"
+        return f"({body})"
+    s = re.sub(r"(⌈|⌊)([^⌈⌉⌊⌋]+)(⌉|⌋)", repl, s)
+    return re.sub(r"\(\((\([^()]*\) / \d+|[^()]* / \d+)\)\)", r"(\1)", s)  # T ((…)) -> T (…)
+
+
+_HYP_USE = re.compile(r"\bby (the )?(strong )?(induction|inductive) hypothesis|\bby (the )?hypothesis|\bby IH\b"
+                      r"|\bapplying the (induction )?hypothesis", re.I)
+
+
+def substitute_definitions(leans: dict[int, str], bound: set[str]) -> dict[int, str]:
+    """"Put k = e": a conjunct `k = E` with k not bound anywhere is a definition, not a claim. Drop it and write
+    (E : ℕ) for k on that line and every later one (what the notation sheet asks the model to do)."""
+    subst: dict[str, str] = {}
+    out: dict[int, str] = {}
+
+    def apply(p: str, local: set[str]) -> str:
+        for v, e in subst.items():
+            if v not in local:  # never inside a ∀ that binds the same name
+                p = re.sub(rf"(?<![\w.]){re.escape(v)}(?![\w.])", e, p)
+        return p
+
+    for n in sorted(leans):
+        s = leans[n]
+        local = set(re.findall(r"∀\s+(\w+)", s))
+        kept = []
+        for p in _split_top(s, "∧"):
+            m = re.fullmatch(r"([A-Za-z]\w*)\s*=\s*(.+)", p)
+            if m and m.group(1) not in bound | local and m.group(1) not in subst:
+                e = apply(m.group(2).strip(), local)
+                while _wrapped(e):
+                    e = e[1:-1].strip()
+                subst[m.group(1)] = e if e.endswith(": ℕ)") else f"({e} : ℕ)"
+                continue
+            kept.append(p)
+        out[n] = " ∧ ".join(apply(p, local) for p in kept) if kept else s
+    return out
+
+
+def _wrapped(e: str) -> bool:
+    """Is the whole of `e` one bracket group, "( … )"?"""
+    if not (e.startswith("(") and e.endswith(")")):
+        return False
+    depth = 0
+    for i, ch in enumerate(e):
+        depth += ch == "("
+        depth -= ch == ")"
+        if depth == 0:
+            return i == len(e) - 1
+    return False
+
+
+def bound_names(binders: str) -> set[str]:
+    names = set()
+    for g in split_binders(binders):
+        if ":" in g:
+            names.update(g.split(":", 1)[0].split())
+    return names
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"[\s()·*,.]", "", s)
+
+
+def states_goal(text: str, goal: str | None, functions: list[str]) -> bool:
+    """Does the student's line contain the goal (as rendered for students)?"""
+    if not goal:
+        return False
+    g = _flat(lean_to_text(goal, functions))
+    return len(g) >= 5 and g in _flat(text)
+
+
 # ------------------------------------------------------------------ 5/6. guard + compile check
 
 
@@ -478,6 +562,18 @@ def _clean_lean(s: Any) -> str | None:
         return None
     s = " ".join(s.split())  # one line, single spaces
     return s or None
+
+
+def lint(stmt: str) -> str | None:
+    """A model slip that elaborates but is not what the student wrote: a conjunct `A = A`.
+    (Only `=`: a student may really write "2ⁿ ≤ 2ⁿ".)"""
+    for part in _split_top(stmt, "∧"):
+        spans = _relation_spans(part)
+        if len(spans) == 1 and part[spans[0][0] : spans[0][1]] == "=":
+            i, j = spans[0]
+            if _flat(_strip_casts(part[:i])) == _flat(_strip_casts(part[j:])):
+                return f"'{part}' says the same thing on both sides; state the line's own relations"
+    return None
 
 
 def compile_check(binders: str, statements: dict[str, str], trace: list | None = None) -> tuple[str | None, dict[str, str]]:
@@ -491,7 +587,7 @@ def compile_check(binders: str, statements: dict[str, str], trace: list | None =
     if b_problem:
         return f"guard: {b_problem}", {k: "binders rejected" for k in statements}
     for k, s in statements.items():
-        p = guard.validate_lean_prop(s)
+        p = guard.validate_lean_prop(s) or lint(s)
         if p:
             errors[k] = f"guard: {p}"
     to_run = {k: s for k, s in statements.items() if k not in errors}
@@ -588,6 +684,10 @@ def _assemble(lines, expanded, kinds, binders, goal, leans, claim, attempts) -> 
 
 
 def _types(real: bool, binders: str, goal: str | None, leans: dict[int, str]):
+    """Deterministic clean-up of what the model wrote: ⌈ ⌉ in ℕ, "Put k = e" substitution, real types."""
+    binders = fix_rounding(binders)
+    goal = fix_rounding(goal) if goal else goal
+    leans = substitute_definitions({n: fix_rounding(s) for n, s in leans.items()}, bound_names(binders))
     if not real:
         return binders, goal, leans
     binders = realify_binders(binders)
@@ -624,6 +724,7 @@ def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real
         fixed = _call("lean_repair", messages, REPAIR_SCHEMA, 80 + 70 * len(failing), trace)
         if not fixed:
             break
+        before = (binders, goal, dict(leans))
         nb = _clean_lean(fixed.get("binders"))
         if nb:
             binders = nb
@@ -639,6 +740,9 @@ def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real
             elif str(n) in failing and n in leans:
                 leans[n] = nl
         binders, goal, leans = _types(real, binders, goal, leans)
+        if (binders, goal, leans) == before:  # the repair changed nothing: another identical call is pointless
+            _log(trace, "repair_no_change")
+            break
     # Out of calls: drop what still fails.
     if b_err:
         return binders, None, {}, calls
@@ -715,6 +819,16 @@ def formalise(
     texts = dict(to_send)
     real = wants_reals(context, [l.text for l in lines])
     binders, goal, leans = _types(real, binders, goal, leans)
+    funcs = function_names(binders)
+    for n in sent:
+        # "By the induction hypothesis, T(k) ≤ ..." USES the hypothesis: it is a claim to check, never assumed.
+        if kinds[n] == "assumption" and _HYP_USE.search(texts[n]):
+            kinds[n] = "claim"
+            _log(trace, "kind_fixed", n=n, to="claim")
+        # The model called the line a note, but it states the goal ("So T(n+1) ≤ 2 log₂(n+1), which ...").
+        if kinds[n] == "note" and goal and states_goal(texts[n], goal, funcs):
+            kinds[n], leans[n] = "claim", goal
+            _log(trace, "kind_fixed", n=n, to="claim (goal)")
     binders, goal, leans, calls = _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real)
     if not binders or (not leans and not goal):
         spec = fallback_spec(lines, kinds, expanded, claim, attempts=calls)

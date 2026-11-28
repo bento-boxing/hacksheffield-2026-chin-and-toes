@@ -251,9 +251,9 @@ def test_guard_rejection_goes_to_repair(monkeypatch):
     runs = []
     monkeypatch.setattr(lean_agent, "run_lean", lambda src, timeout=180: runs.append(src) or
                         type("R", (), {"errors": [], "timed_out": False, "exit_code": 0, "raw": "", "seconds": 0})())
-    b_err, errs = lean_agent.compile_check("(n : ℕ)", {"1": "n = n := by simp", "2": "n = n"})
+    b_err, errs = lean_agent.compile_check("(n : ℕ)", {"1": "n = n := by simp", "2": "n + 0 = n"})
     assert b_err is None and errs["1"].startswith("guard:") and "2" not in errs
-    assert "by simp" not in runs[0] and "example (n : ℕ) : n = n := sorry" in runs[0]
+    assert "by simp" not in runs[0] and "example (n : ℕ) : n + 0 = n := sorry" in runs[0]
 
 
 def test_types_pass_makes_polynomial_proofs_real():
@@ -265,6 +265,44 @@ def test_types_pass_makes_polynomial_proofs_real():
     assert lean_agent.realify("(2 : ℝ) ^ 1 - 1 = 1", f) == "(2 : ℝ) ^ 1 - 1 = 1"
     assert lean_agent.wants_reals("T(1) = 1, T(n) = T(n−1) + n", ["= ½(k+1)"])
     assert not lean_agent.wants_reals("T(1) = 1, T(n) = T(⌈n/3⌉) + 1", [])
+
+
+def test_lint_catches_tautologies_only():
+    assert lean_agent.lint("((3 * 1 ^ 2 - 1) / 2 : ℝ) = (3 * 1 ^ 2 - 1) / 2") is not None
+    assert lean_agent.lint("T 1 = 1 ∧ (2 : ℝ) = 2") is not None
+    assert lean_agent.lint("(2 : ℝ) ^ n ≤ 2 ^ n") is None  # a student may write this
+    assert lean_agent.lint("T 1 = 1 ∧ (3 : ℝ) - 1 = 2") is None
+
+
+def test_rounding_and_put_k_in_code():
+    assert lean_agent.fix_rounding("∀ m : ℕ, 2 ≤ m → T m = T (⌈m / 3⌉) + 1") == "∀ m : ℕ, 2 ≤ m → T m = T ((m + 2) / 3) + 1"
+    assert lean_agent.fix_rounding("T (⌈(n + 1) / 3⌉) + 1") == "T ((n + 1 + 2) / 3) + 1"
+    assert lean_agent.fix_rounding("U (⌊m / 2⌋)") == "U (m / 2)"
+    out = lean_agent.substitute_definitions(
+        {4: "k = (n + 1 + 2) / 3 ∧ k ≤ n", 5: "(T k : ℝ) ≤ 2 * Real.logb 2 k", 6: "∀ k : ℕ, k ≤ n → T k ≤ 1"},
+        {"T", "n", "hn"})
+    assert out[4] == "((n + 1 + 2) / 3 : ℕ) ≤ n"
+    assert out[5] == "(T ((n + 1 + 2) / 3 : ℕ) : ℝ) ≤ 2 * Real.logb 2 ((n + 1 + 2) / 3 : ℕ)"
+    assert out[6] == "∀ k : ℕ, k ≤ n → T k ≤ 1"  # a ∀ that binds k is left alone
+
+
+def test_recorded_reply_demo(monkeypatch):
+    """The real qwen3:8b reply for the demo proof (recorded). Raw, its binders do not elaborate (⌈m / 3⌉), line 4
+    uses an unbound k, line 5 is called an assumption and line 8 a note. Code fixes all four."""
+    rec = json.loads((RECORDED / "demo_q1iii_tidy.json").read_text(encoding="utf-8"))
+    lines, ctx, claim = load("demo_q1iii_tidy")
+    monkeypatch.setattr(llm, "chat", FakeModel([rec["reply"]]))
+    monkeypatch.setattr(lean_agent, "compile_check", fake_compiler(["⌈", "⌉"]))
+    trace = []
+    spec = formalise(lines, ctx, claim, trace=trace)
+    assert spec.attempts == 1 and spec.source == "model"
+    assert "T ((m + 2) / 3)" in spec.binders
+    assert [s.kind for s in spec.steps] == ["claim", "assumption"] + ["claim"] * 6
+    assert spec.steps[1].lean == "∀ k : ℕ, 2 ≤ k → k ≤ n → (T k : ℝ) ≤ 2 * Real.logb 2 k"
+    assert spec.steps[3].lean == "((n + 1 + 2) / 3 : ℕ) ≤ n"
+    assert spec.steps[4].lean == "(T ((n + 1 + 2) / 3 : ℕ) : ℝ) ≤ 2 * Real.logb 2 ((n + 1 + 2) / 3 : ℕ)"
+    assert spec.steps[7].lean == spec.goal == "(T (n + 1) : ℝ) ≤ 2 * Real.logb 2 ((n : ℝ) + 1)"
+    assert spec.steps[4].readback == "T(⌈(n + 1)/3⌉) ≤ 2·log₂ ⌈(n + 1)/3⌉"
 
 
 def test_recorded_reply_sgt_w3_q2(monkeypatch):
