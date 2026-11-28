@@ -74,7 +74,7 @@ LINES_SCHEMA = {
     },
     "required": ["lines"],
 }
-DEFAULT_PROMPT = "latex"
+DEFAULT_PROMPT = "unicode"  # best of latex / unicode / json on the three-proof comparison
 
 # Settings chosen by the evaluation (see the report on branch feat/vision); keyword arguments override them.
 DEFAULTS = {

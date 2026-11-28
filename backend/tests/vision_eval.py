@@ -29,12 +29,13 @@ FIXTURES = config.FIXTURES_DIR / "transcriptions"
 COMPARE_IDS = ["fc2_sgt_w3_q2", "fc2_notes_w3_hanoi", "dst_lgt_w1_q2"]
 
 SETTINGS: dict[str, dict] = {
-    "base": {},  # vision.DEFAULTS
-    "colour": {"grey": False},
-    "w640": {"width": 640},
-    "w1024": {"width": 1024, "max_height": 1800},
-    "strips2": {"strips": 2},
-    "strips3": {"strips": 3},
+    "base": {"prompt": "latex"},  # the first setting: whole page, 800 px, greyscale, LaTeX prompt
+    "final": {},  # vision.DEFAULTS (= "unicode")
+    "colour": {"prompt": "latex", "grey": False},
+    "w640": {"prompt": "latex", "width": 640},
+    "w1024": {"prompt": "latex", "width": 1024, "max_height": 1800},
+    "strips2": {"prompt": "latex", "strips": 2},
+    "strips3": {"prompt": "latex", "strips": 3},
     "unicode": {"prompt": "unicode"},
     "json": {"prompt": "json"},
 }
