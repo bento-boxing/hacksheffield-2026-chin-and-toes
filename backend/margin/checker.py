@@ -291,35 +291,36 @@ def _pretty_condition(passes_with: str | None) -> str:
 
 # ---------------------------------------------------------------- side conditions
 
-_LOWER = [
-    (re.compile(r"\(\s*\w+\s*:\s*(\d+)\s*≤\s*(\w+)\s*\)"), lambda m: (m.group(2), int(m.group(1)))),
-    (re.compile(r"\(\s*\w+\s*:\s*(\w+)\s*≥\s*(\d+)\s*\)"), lambda m: (m.group(1), int(m.group(2)))),
-    (re.compile(r"\(\s*\w+\s*:\s*(\d+)\s*<\s*(\w+)\s*\)"), lambda m: (m.group(2), int(m.group(1)) + 1)),
-    (re.compile(r"\(\s*\w+\s*:\s*(\w+)\s*>\s*(\d+)\s*\)"), lambda m: (m.group(1), int(m.group(2)) + 1)),
+_LOWER = [  # (pattern, var group, bound group, strict)
+    (re.compile(r"\(\s*\w+\s*:\s*(\d+)\s*≤\s*(\w+)\s*\)"), 2, 1, False),
+    (re.compile(r"\(\s*\w+\s*:\s*(\w+)\s*≥\s*(\d+)\s*\)"), 1, 2, False),
+    (re.compile(r"\(\s*\w+\s*:\s*(\d+)\s*<\s*(\w+)\s*\)"), 2, 1, True),
+    (re.compile(r"\(\s*\w+\s*:\s*(\w+)\s*>\s*(\d+)\s*\)"), 1, 2, True),
 ]
 
 
-def _given_min(spec: ProofSpec, name: str, vtype: str) -> tuple[float | None, bool]:
-    """Lower bound and non-zero fact the binders already give for a variable."""
-    lo = None
+def _given_min(spec: ProofSpec, name: str, vtype: str) -> tuple[int | None, bool, bool]:
+    """What the binders already give for a variable: (lower bound, bound is strict, known non-zero)."""
+    lo, strict = None, False
     for v in spec.variables:
         if v.name == name and v.min is not None:
             lo = v.min
-    for pat, get in _LOWER:
+    for pat, gv, gb, is_strict in _LOWER:
         for m in pat.finditer(spec.binders):
-            var, bound = get(m)
-            if var == name:
-                if vtype != "nat" and pat.pattern.count("<") + pat.pattern.count(">") and "≥" not in pat.pattern \
-                        and "≤" not in pat.pattern:
-                    bound = bound  # strict bounds on reals: x > c gives x ≥ c only loosely; keep as is
-                lo = bound if lo is None else max(lo, bound)
+            if m.group(gv) != name:
+                continue
+            bound = int(m.group(gb))
+            if is_strict and vtype in ("nat", "int"):
+                bound, is_strict = bound + 1, False
+            if lo is None or bound > lo or (bound == lo and is_strict):
+                lo, strict = bound, is_strict
     nonzero = bool(re.search(rf"\(\s*\w+\s*:\s*{re.escape(name)}\s*≠\s*0\s*\)", spec.binders))
-    return lo, nonzero
+    return lo, strict, nonzero
 
 
 def _candidates(spec: ProofSpec, var: numeric.Var) -> list[tuple[str, str, str]]:
-    """(lean condition, passes_with text, Lean-pp-ish text for numeric) in the fixed order."""
-    lo, nonzero = _given_min(spec, var.name, var.type)
+    """(lean condition, passes_with text, text for numeric) in the fixed order, minus what is already given."""
+    lo, strict, nonzero = _given_min(spec, var.name, var.type)
     out = []
     for op, c in (("≠", 0), ("≥", 1), (">", 0), ("≥", 2), ("≥", 3)):
         if var.type == "nat" and (op, c) in (("≠", 0), (">", 0)):
@@ -327,11 +328,11 @@ def _candidates(spec: ProofSpec, var: numeric.Var) -> list[tuple[str, str, str]]
         if lo is not None:
             if op == "≥" and c <= lo:
                 continue
-            if op == ">" and c < lo:
+            if op == ">" and (c < lo or (c == lo and strict)):
                 continue
-            if op == "≠" and lo > 0:
+            if op == "≠" and (lo > 0 or (lo == 0 and strict)):
                 continue
-        if nonzero and (op, c) == ("≠", 0):
+        if nonzero and op == "≠":
             continue
         grammar = {"≠": "!=", "≥": ">=", ">": ">"}[op]
         out.append((f"{var.name} {op} {c}", f"{var.name} {grammar} {c}", f"{var.name} {op} {c}"))
@@ -404,8 +405,8 @@ def _variables(spec: ProofSpec, var_types: dict[str, str]) -> list[numeric.Var]:
         seen.add(v.name)
     for name, t in var_types.items():
         if name not in seen:
-            lo, _ = _given_min(spec, name, t)
-            out.append(numeric.Var(name, t, int(lo) if lo is not None else None))
+            lo, strict, _ = _given_min(spec, name, t)
+            out.append(numeric.Var(name, t, lo if lo is not None and not strict else None))
     return out
 
 

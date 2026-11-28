@@ -123,6 +123,10 @@ def test_side_condition_candidates():
         ["x != 0", "x >= 1", "x > 0", "x >= 2", "x >= 3"]
     spec_k = ProofSpec(binders="(k : ℕ)", steps=[])
     assert [c[1] for c in checker._candidates(spec_k, numeric.Var("k", "nat"))] == ["k >= 1", "k >= 2", "k >= 3"]
+    spec_pos = ProofSpec(binders="(x : ℝ) (hx : x > 0)", steps=[])
+    assert [c[1] for c in checker._candidates(spec_pos, numeric.Var("x", "real"))] == ["x >= 1", "x >= 2", "x >= 3"]
+    spec_k1 = ProofSpec(binders="(k : ℕ) (hk : 0 < k)", steps=[])
+    assert [c[1] for c in checker._candidates(spec_k1, numeric.Var("k", "nat"))] == ["k >= 2", "k >= 3"]
 
 
 # ---------------------------------------------------------------- numeric: Lean semantics
