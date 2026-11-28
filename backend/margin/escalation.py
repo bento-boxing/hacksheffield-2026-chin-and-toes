@@ -165,7 +165,10 @@ def _canned_reason(s: StepResult) -> str:
 
 
 # Lean that must never reach an email (readbacks are model-written, so they are checked too).
-_LEAN = re.compile(r"\b(Real|Nat|Int|Finset)\.\w|:=|\bsorry\b|\btheorem\b|\bexample\b|#\w|↑|: ?[ℕℝℤ]\b|\bfun\b")
+_LEAN = re.compile(
+    r"\b(Real|Nat|Int|Finset)\.\w|:=|\bsorry\b|(^|\n)\s*(theorem|lemma|example)\b|#(eval|check|print|reduce)\b"
+    r"|↑|: ?[ℕℝℤ]\b|\bfun\b[^\n]*=>|\bMARGIN:|⊢"
+)
 
 
 def _looks_like_lean(text: str) -> bool:
@@ -252,8 +255,9 @@ def template_email(
     if s.readback.strip() and not _looks_like_lean(s.readback) and s.readback.strip() != s.student_line.strip():
         facts.append(f"- It read the line as: {s.readback.strip()}")
     facts.append(f"- Its verdict: {_verdict(s)}")
-    if s.reason.strip() and s.reason.strip() != _canned_reason(s) and not _looks_like_lean(s.reason):
-        facts.append(f"- Its reason: {s.reason.strip()}")
+    reason = pretty_condition(s.reason.strip())
+    if reason and reason != pretty_condition(_canned_reason(s)) and not _looks_like_lean(reason):
+        facts.append(f"- Its reason: {reason}")
     if s.counterexample:
         label = "A case where it says the line fails" if s.status == "missing_condition" else "Its counterexample"
         facts.append(f"- {label}: {s.counterexample.strip()}")

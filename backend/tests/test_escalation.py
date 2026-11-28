@@ -199,6 +199,11 @@ def test_template_email_specific_reason_and_dependent_step():
     d = draft_email(Escalation(step=5, trigger="student_dispute"), proof)
     assert "- Its reason: The induction hypothesis only covers" in d.body
     assert "I'm not convinced margin is right" in d.body
+    # a reason in the passes_with grammar is shown as ≥, and "for example" is not mistaken for Lean
+    proof.steps[4].reason = "Only valid for n >= 3. For example it fails at n = 2."
+    d = draft_email(Escalation(step=5, trigger="student_dispute"), proof)
+    assert "- Its reason: Only valid for n ≥ 3. For example it fails at n = 2." in d.body
+    assert_clean(d.body)
     assert d.subject == "Is line 5 of my proof correct?"
     d6 = draft_email(Escalation(step=6, trigger="student_dispute"), proof)
     assert "it accepted the line, but says it rests on line 5, which has a problem." in d6.body
