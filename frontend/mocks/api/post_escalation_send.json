@@ -1,0 +1,18 @@
+{
+  "id": "e-7b21d0aa",
+  "session_id": "s-3f9a2c1e",
+  "step": 5,
+  "trigger": "hints_exhausted",
+  "status": "sent",
+  "student_message": "",
+  "draft": {
+    "subject": "Question about line 5 of my proof: T(n) ≤ 2 log₂ n for all n ≥ 2",
+    "body": "Hello,\n\nI am working on this question: prove T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nLine 5 of my proof says:\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nThe checker says this line only holds when n >= 3. It fails at n = 2: left side is 1, right side is 0.\n\nI have read all three hints and I am still not sure how to fix it. Could you have a look at this line?\n\nThank you,\nSam"
+  },
+  "to": "ta-fc2@example.ac.uk",
+  "mailto": "mailto:ta-fc2%40example.ac.uk?subject=Question%20about%20line%205%20of%20my%20proof%3A%20T%28n%29%20%E2%89%A4%202%20log%E2%82%82%20n%20for%20all%20n%20%E2%89%A5%202&body=Hello%2C%0A%0AI%20am%20working%20on%20this%20question%3A%20prove%20T%28n%29%20%E2%89%A4%202%20log%E2%82%82%20n%20for%20all%20n%20%E2%89%A5%202%2C%20where%20T%281%29%20%3D%201%2C%20T%28n%29%20%3D%20T%28%E2%8C%88n%2F3%E2%8C%89%29%20%2B%201.%0A%0ALine%205%20of%20my%20proof%20says%3A%0A%20%20%20%20By%20the%20induction%20hypothesis%2C%20T%28k%29%20%E2%89%A4%202%20log%E2%82%82%20k.%0A%0AThe%20checker%20says%20this%20line%20only%20holds%20when%20n%20%3E%3D%203.%20It%20fails%20at%20n%20%3D%202%3A%20left%20side%20is%201%2C%20right%20side%20is%200.%0A%0AI%20have%20read%20all%20three%20hints%20and%20I%20am%20still%20not%20sure%20how%20to%20fix%20it.%20Could%20you%20have%20a%20look%20at%20this%20line%3F%0A%0AThank%20you%2C%0ASam",
+  "eml": "To: ta-fc2@example.ac.uk\nSubject: Question about line 5 of my proof: T(n) ≤ 2 log₂ n for all n ≥ 2\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\nHello,\n\nI am working on this question: prove T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nLine 5 of my proof says:\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nThe checker says this line only holds when n >= 3. It fails at n = 2: left side is 1, right side is 0.\n\nI have read all three hints and I am still not sure how to fix it. Could you have a look at this line?\n\nThank you,\nSam\n",
+  "ta_note": null,
+  "created_at": "2026-11-29T09:21:40Z",
+  "updated_at": "2026-11-29T09:23:30Z"
+}

@@ -1,65 +1,540 @@
 # API contract
 
-The backend runs at `http://localhost:8000`. The frontend types in `frontend/src/api.ts` mirror this file.
-Any change to the JSON format goes into this file and `frontend/mocks/` first, then the code.
+The backend runs at `http://localhost:8000` (CORS allows `http://localhost:5173`). Everything is JSON unless
+stated. Any change to the format goes into this file and `frontend/mocks/` first, then the code.
 
-**Agreed so far:** only the per-step result format below. **Not designed yet:** the request for `POST /check`,
-and the other calls the app needs (read the photo into lines, the student confirming lines, hints on demand,
-escalation to the TA, streaming progress). Whether all 3 hints come back with the check, as below, or are
-fetched one at a time, is also open.
+Sample responses: `frontend/mocks/api/`, one file per response, all telling one story (the demo proof; see
+"The demo story" at the end). `frontend/mocks/week3_proof.json` is the `POST /check` response.
 
-## POST /check
+## Overview
 
-Checks one proof, line by line.
+A **session** is one proof going through margin. The student uploads a photo (or types the lines), confirms the
+lines, gets a verdict per line, asks for hints one at a time, and can escalate a line to their TA. The TA can
+accept a line ("this step is fine"), and the student's session picks that up.
 
-**Request:** not decided yet. Until then the frontend sends an empty POST.
+| Method and path | What it does |
+| --- | --- |
+| `POST /sessions` | Start a session from photos (multipart) or typed lines (JSON). |
+| `GET /sessions/{id}` | The whole session: state, lines, result, escalations, progress. |
+| `GET /sessions/{id}/events` | Server-sent events while agents run. |
+| `POST /sessions/{id}/lines` | The student's confirmed lines. Starts the check. |
+| `POST /sessions/{id}/steps/{n}/hint` | Reveal the next hint for line `n`. |
+| `POST /sessions/{id}/steps/{n}/stuck` | "Still stuck" after the hints. May offer an escalation. |
+| `POST /sessions/{id}/steps/{n}/dispute` | "I think this line is right." Offers an escalation. |
+| `POST /sessions/{id}/escalations/{eid}/open` | Open an offer: writes the email draft. |
+| `PUT /sessions/{id}/escalations/{eid}` | Save the student's edits to the draft. |
+| `POST /sessions/{id}/escalations/{eid}/send` | Hand the reviewed draft over: mailto link and .eml text. |
+| `GET /ta/escalations` | TA inbox: every sent escalation. |
+| `GET /ta/escalations/{eid}` | Everything the TA needs to judge one line. |
+| `POST /ta/escalations/{eid}/override` | TA accepts the line, with a note. |
+| `GET /sessions/{id}/log` | Run log: what each agent did, how long, why. |
+| `GET /students/{student_id}/patterns` | Memory: mistake types seen, "pattern spotted", practice questions. |
+| `POST /check` | Typed lines in, check result out, in one synchronous call. |
+| `GET /health` | Backend is up. |
 
-**Response:** `200` with one result per line of the proof, in order.
+There is no login: margin runs on one laptop. `student_id` defaults to `"local"`. The TA screens are for the
+demo on the same machine.
+
+### Errors
+
+Every error is an HTTP status with `{"detail": "<a sentence safe to show the student>"}`.
+
+| Status | When |
+| --- | --- |
+| `400` | The request is malformed (e.g. no lines, empty note). |
+| `404` | No such session, step or escalation. |
+| `409` | Not allowed in the current state (the human checkpoints below). The `detail` says why. |
+| `413` | An upload is too big (more than 10 MB per image, or more than 6 images). |
+| `415` | An upload is not a PNG or JPEG image. |
+| `422` | FastAPI's own validation error; here `detail` is a list, not a string. Show a generic message. |
+| `503` | An agent is unavailable and there is no fallback for this request. Safe to retry. |
+
+### Human checkpoints (enforced by the backend, not only by the UI)
+
+- No check runs before the student has confirmed the lines (`POST /sessions/{id}/lines`).
+- An escalation cannot be sent before the student has opened it, which is when its draft is written.
+- A TA override needs a non-empty note, and only works on an escalation the student has sent.
+
+---
+
+## Session
+
+`GET /sessions/{id}`, and every student-side `POST`/`PUT` except the escalation ones, return this object.
+The frontend can replace its whole copy of the session with each response.
 
 ```json
 {
-  "steps": [
-    {
-      "step": 5,
-      "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
-      "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
-      "status": "missing_condition",
-      "reason": "The induction hypothesis only covers 2 ≤ k ≤ n, but k = ⌈(n+1)/3⌉ is 1 when n = 2.",
-      "counterexample": "n = 2: k = 1, and T(1) = 1 > 0 = 2 log₂ 1",
-      "passes_with": "n >= 3",
-      "hints": ["...", "...", "..."]
-    }
-  ]
+  "session_id": "s-3f9a2c1e",
+  "student_id": "local",
+  "state": "done",
+  "message": "",
+  "source": "photo",
+  "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "lines": [{"n": 1, "text": "Base case n = 2: ...", "flag": null, "page": 1, "unreadable": false}],
+  "result": {"steps": [...], "reaches_claim": true, "proved_under": ["n >= 3"], "goal_readback": "T(n+1) ≤ 2 log₂(n+1)"},
+  "escalations": [],
+  "progress": null,
+  "budget": {"actions_used": 3, "actions_max": 12, "seconds_used": 41.2, "seconds_max": 600},
+  "created_at": "2026-11-29T09:14:02Z",
+  "updated_at": "2026-11-29T09:15:10Z"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `session_id` | Use it in every other call. |
+| `state` | See "Session states". |
+| `message` | A sentence for the student when something went wrong or a fallback was used (e.g. "We could not read the photo. Please type your lines."). `""` when there is nothing to say. |
+| `source` | `"photo"` or `"typed"`. |
+| `title`, `context`, `claim` | What the student entered (the title defaults to the claim). |
+| `lines` | The lines to confirm (while `awaiting_confirmation`), afterwards the confirmed lines. See "Line". |
+| `result` | `null` until the check is done. Then the check result (see "Check result"). |
+| `escalations` | Escalation offers and their progress, oldest first. See "Escalation". |
+| `progress` | While an agent runs: the latest event (same shape as a server-sent event). `null` when idle. Lets the UI poll instead of streaming. |
+| `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. |
+
+### Session states
+
+```
+reading ──▶ awaiting_confirmation ──▶ formalising ──▶ checking ──▶ done
+   (photo)          ▲  (typed lines start here)                     │
+                    └──────── POST /lines again (edit and re-check) ┘
+any running state ──▶ failed   (message says why; POST /lines again to retry)
+```
+
+| State | Meaning | What the UI shows |
+| --- | --- | --- |
+| `reading` | The vision agent is reading the photo. | Progress (stream events). |
+| `awaiting_confirmation` | Lines are ready. **Nothing is checked until the student confirms.** | The confirm screen: every line editable, flagged lines highlighted with their `flag`, a "can't read this" toggle per line. |
+| `formalising` | The Lean agent is turning the lines into Lean (can take 1 to 4 minutes). | Progress. |
+| `checking` | The checker is running Lean on the proof. | Progress. |
+| `done` | `result` is there. Hints, stuck, dispute and escalation work in this state. | The results view. |
+| `failed` | Something could not be done. `message` says what, in student words; `lines` are kept. | `message`, and the confirm screen again so the student can retry. |
+
+A session survives a backend restart. A run that was interrupted by a restart is picked up again where it
+stopped.
+
+### Line
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `n` | integer | Line number, 1-based. |
+| `text` | string | Exactly what was written (plain Unicode maths). Never corrected by margin. |
+| `flag` | string or null | Why the reader is unsure about this line, e.g. "This says T(n), but the lines around it use T(n+1). Please check what you wrote." `null` = confident. Only the student resolves a flag. |
+| `page` | integer or null | Which uploaded image the line came from. |
+| `unreadable` | boolean | Nobody could read this line. The student can set it at the confirm step. |
+
+---
+
+## Check result
+
+`session.result`, and the body of `POST /check`.
+
+```json
+{
+  "steps": [ <step>, ... ],
+  "reaches_claim": true,
+  "proved_under": ["n >= 3"],
+  "goal_readback": "T(n+1) ≤ 2 log₂(n+1)"
 }
 ```
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `step` | integer | Line number in the proof, starting at 1. |
-| `student_line` | string | The line as the student wrote it (transcribed from the handwriting). |
+| `steps` | array | One step per line, in order, same numbering as `lines`. |
+| `reaches_claim` | boolean or null | Does the proof, taking the lines that hold, end at the claim? `null` = we had no claim to compare with. |
+| `proved_under` | array of strings | Extra conditions the proof as a whole needs (from its `missing_condition` lines). `[]` = none. With `reaches_claim` this says what was actually proved: "Your proof reaches the claim, but only for n ≥ 3." |
+| `goal_readback` | string | How we read the claim, in plain maths. `""` if unknown. |
+
+### Step
+
+```json
+{
+  "step": 5,
+  "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+  "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+  "status": "missing_condition",
+  "reason": "This only holds when n >= 3. For example it fails at n = 2: left side is 1, right side is 0.",
+  "counterexample": "n = 2: left side is 1, right side is 0",
+  "passes_with": "n >= 3",
+  "hints": [],
+  "depends_on": []
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `step` | integer | Line number, starting at 1. |
+| `student_line` | string | The line as the student wrote it. |
 | `readback` | string | The statement we actually checked, so the student can see how their line was read. |
 | `status` | string | One of the values below. |
-| `reason` | string | Why the line got this status, in words for the student. Always present. On a `verified` line it names the kind of reasoning that proved it (e.g. "Integer arithmetic."). Never a raw Lean error. |
-| `counterexample` | string or null | Concrete values that break the line, when we found some. |
-| `passes_with` | string or null | An extra condition under which the line does check. |
-| `hints` | array of strings | Exactly 3 hints, from gentle to explicit, when the line needs fixing. `[]` otherwise. A hint never contains the corrected line. |
+| `reason` | string | Why, in words for the student. Always present. On a `verified` line it names the kind of reasoning ("Integer arithmetic."). Never a raw Lean error. |
+| `counterexample` | string or null | Values that break the line, as `"<var> = <value>: left side is <a>, right side is <b>"`. |
+| `passes_with` | string or null | The extra condition under which the line holds, as `"<var> <op> <integer>"` with op `>=`, `>` or `!=` (e.g. `"n >= 3"`, `"x != 0"`). Display `>=` as ≥ and `!=` as ≠. |
+| `hints` | array of strings | The hints **revealed so far**: 0 to 3, gentle first. Each `POST .../hint` adds one. A line has at most 3, so hints left = `3 - hints.length`. A hint never contains the corrected line. |
+| `depends_on` | array of integers | Earlier lines with a problem that this line rests on. See below. |
 
 Each line is checked assuming the lines before it hold, so one mistake does not fail everything after it.
+
+**`verified` with a non-empty `depends_on`** (e.g. line 6 with `depends_on: [5]`): show it as a valid step that
+is only as good as line K, not as a plain tick. Wording: "A valid step, but it rests on line 5, which has a
+problem." (the `reason` already says this). Suggested look: the verified colour, muted, with a link to line K.
+
+Hints are offered for `false`, `missing_condition` and `not_justified` lines only.
 
 ### status
 
 | Value | Meaning |
 | --- | --- |
-| `verified` | Lean proved the line. |
+| `verified` | Lean proved the line from the lines above. |
 | `false` | The line is wrong; see `counterexample`. |
 | `missing_condition` | The line holds only under an extra condition; see `passes_with`. |
-| `not_justified` | Not shown to be wrong, but Lean could not prove it from the earlier lines ("add a step"). |
+| `not_justified` | Not shown to be wrong, but it does not follow from the lines above ("add a step"). |
 | `unreadable` | The handwriting could not be read. |
-| `translation_failed` | We could not turn the line into a Lean statement. Our failure, not the student's. |
-| `assumption` | The line is the student's own hypothesis (e.g. "let n ≥ 2", an induction hypothesis), so there is nothing to prove. |
+| `translation_failed` | We could not turn the line into a Lean statement. Our failure, not the student's: say so. |
+| `assumption` | The student's own hypothesis (e.g. "let n ≥ 2", an induction hypothesis). Nothing to prove. |
+| `note` | A heading or comment with no mathematical claim (e.g. "Proof by strong induction."). Nothing was checked. |
 
-A full sample response is in `frontend/mocks/week3_proof.json`.
+---
 
-## GET /health
+## Escalation
 
-Returns `{"ok": true, "model_url": "..."}`. Not part of the product; it is there to check the backend is up.
+An escalation is a line the student wants their TA to look at. It is created as an **offer** by the backend
+(after "still stuck" with all 3 hints used, after a dispute, or when a line stays `not_justified` /
+`translation_failed` after the Lean agent's retries); the student opens it, edits the draft, and sends it from
+their own mail app. margin itself never sends email (it works with Wi-Fi off).
+
+```json
+{
+  "id": "e-7b21d0aa",
+  "session_id": "s-3f9a2c1e",
+  "step": 5,
+  "trigger": "hints_exhausted",
+  "status": "offered",
+  "student_message": "",
+  "draft": null,
+  "to": "",
+  "mailto": null,
+  "eml": null,
+  "ta_note": null,
+  "created_at": "2026-11-29T09:21:40Z",
+  "updated_at": "2026-11-29T09:21:40Z"
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `trigger` | `hints_exhausted` (stuck after 3 hints), `student_dispute`, or `not_justified_after_retries`. |
+| `status` | `offered` → `opened` (draft written) → `sent` (handed to the mail app) → `resolved` (the TA overrode the verdict). |
+| `student_message` | What the student wrote when disputing. |
+| `draft` | `null` until opened. Then `{"subject": "...", "body": "..."}`: the student reviews and edits it. |
+| `to` | The TA's address. May be `""`: the student fills it in. |
+| `mailto`, `eml` | Set by `send`: a `mailto:` link to open the mail app, and the same email as `.eml` text (offer it as a download). |
+| `ta_note` | The TA's note, once resolved. |
+
+At most one unresolved escalation per line: asking again returns the session with the existing one.
+
+---
+
+## Endpoints
+
+### POST /sessions
+
+Start a session. **Frontend calls it** when the student submits a photo, or types their lines.
+
+**Photo:** `multipart/form-data` with
+- `images`: one or more PNG or JPEG files, in page order (repeat the field). At most 6, 10 MB each.
+- `context` (optional): the definitions the question gives, e.g. `T(1) = 1, T(n) = T(⌈n/3⌉) + 1`.
+- `claim` (optional): what is to be proved, e.g. `T(n) ≤ 2 log₂ n for all n ≥ 2`.
+- `title` (optional), `student_id` (optional, default `"local"`).
+
+→ `201` Session in state `reading`. The vision agent runs in the background; stream `/events` or poll
+`GET /sessions/{id}` until `awaiting_confirmation`. If the photo cannot be read the session still goes to
+`awaiting_confirmation`, with one flagged line and a `message` asking the student to type the lines.
+
+**Typed:** `application/json`
+```json
+{"lines": ["Base case n = 2: ...", "Let n ≥ 2 and ..."], "context": "...", "claim": "...", "title": "", "student_id": "local"}
+```
+→ `201` Session in state `awaiting_confirmation` (typed lines are confirmed like photo lines).
+
+Errors: `400` no images / no lines, `413` too big or too many, `415` not an image.
+
+Mocks: `post_sessions_photo.json` (reading), `get_session_awaiting_confirmation.json`.
+
+### GET /sessions/{id}
+
+The whole session. **Frontend calls it** on page load, to poll while an agent runs (every 2 s is fine), and
+after the TA has acted (the student "resumes").
+
+Errors: `404`.
+
+Mocks: `get_session_reading.json`, `get_session_awaiting_confirmation.json`, `get_session_checking.json`,
+`get_session_done.json`, `get_session_failed.json`, `get_session_resumed.json`.
+
+### GET /sessions/{id}/events
+
+Server-sent events (`text/event-stream`) about the agents working on this session. **Frontend calls it** with
+`new EventSource(url)` straight after `POST /sessions` and `POST /lines`, to show live progress.
+
+Each event is one unnamed SSE message (use `onmessage`), with an `id:` line (the event's `seq`) and a JSON
+`data:` line:
+
+```
+id: 7
+data: {"seq": 7, "state": "formalising", "agent": "lean", "phase": "heartbeat", "message": "Turning your lines into Lean...", "seconds": 42.0}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `seq` | 1, 2, 3, ... per session. Reconnecting with `Last-Event-ID` (EventSource does this) or `?after=<seq>` skips events already seen. |
+| `state` | The session state when the event was sent. |
+| `agent` | `supervisor`, `vision`, `lean`, `checker`, `tutor`, `escalation` or `memory`. |
+| `phase` | `start` (an agent began), `heartbeat` (still running, every 3 s), `end` (finished), `decision` (the supervisor chose what to do next; `message` says what and why), `error` (an agent failed; `message` is student-safe), `finished` (the session is at rest; **call `close()`**, or the browser reconnects). |
+| `message` | One sentence for the progress display. |
+| `seconds` | Seconds since this agent's action started (0 for `decision`/`finished`). |
+
+The stream replays this run's events from the start, then follows live ones, and ends with `finished` once the
+supervisor's run is over and the session is in `awaiting_confirmation`, `done` or `failed`. Connecting to a session at rest gives just
+`finished`. A comment line (`: keepalive`) is sent when nothing else has been sent for a few seconds.
+
+Example: `frontend/mocks/api/events_example.txt`.
+
+### POST /sessions/{id}/lines
+
+The student's confirmed lines. **This is the confirm checkpoint**: the check starts only here. **Frontend calls
+it** when the student presses "Check my proof" on the confirm screen, and when they edit lines and re-check.
+
+```json
+{"lines": [{"text": "Base case n = 2: ...", "unreadable": false}, {"text": "Then T(n+1) = ...", "unreadable": false}]}
+```
+
+Lines are numbered 1..N in the order given; the student may edit, add or delete lines. `flag`s are not sent
+back: confirming is the student's answer to them. `"unreadable": true` keeps a line in place without checking it.
+
+→ `202` Session in state `formalising`. Stream `/events` or poll until `done` or `failed`. A re-check clears
+the previous result, hints and offers of this session.
+
+Errors: `400` no lines or an empty line that is not marked unreadable; `409` while `reading`, `formalising` or
+`checking`.
+
+Mock: `post_lines.json`.
+
+### POST /sessions/{id}/steps/{n}/hint
+
+Reveal the next hint for line `n`. **Frontend calls it** when the student presses "Give me a hint" (and
+"Another hint"). The first call writes the 3-hint ladder (a few seconds with the model); later calls are instant.
+
+Body: none. → `200` Session; `result.steps[n-1].hints` has one more hint.
+
+Errors: `404` no such line; `409` session not `done`, the line has no hints (not `false`/`missing_condition`/
+`not_justified`), or all 3 are already shown.
+
+Mocks: `post_hint_1.json`, `post_hint_2.json`, `post_hint_3.json`.
+
+### POST /sessions/{id}/steps/{n}/stuck
+
+"I'm still stuck." **Frontend calls it** from the line's hint panel; show the button once all 3 hints are
+revealed (before that the backend answers but creates no offer).
+
+Body: none. → `200` Session. If the escalation rule fires, `escalations` has a new offer for this line
+(trigger `hints_exhausted`): show "Ask your TA about this line?" with an Open button.
+
+Errors: `404`, `409` session not `done`.
+
+Mock: `post_stuck.json`.
+
+### POST /sessions/{id}/steps/{n}/dispute
+
+"I think this line is right." **Frontend calls it** from any line's menu, with the student's reason.
+
+```json
+{"message": "k = 1 only happens when n = 2, and I checked T(3) separately."}
+```
+→ `200` Session with a new offer (trigger `student_dispute`, `student_message` set).
+
+Errors: `404`, `409` session not `done`.
+
+Mock: `post_dispute.json`.
+
+### POST /sessions/{id}/escalations/{eid}/open
+
+Open an offer. **This writes the email draft**, so the student reads it before anything can be sent. **Frontend
+calls it** when the student presses Open on an offer. Calling it again returns the same draft.
+
+Body: none. → `200` Escalation with `status: "opened"` and `draft` set.
+
+Errors: `404`; `503` if no draft could be written (rare: there is a template fallback).
+
+Mock: `post_escalation_open.json`.
+
+### PUT /sessions/{id}/escalations/{eid}
+
+Save the student's edits. **Frontend calls it** when the student edits the draft (on blur or on "Save").
+
+```json
+{"subject": "...", "body": "...", "to": "ta@example.ac.uk"}
+```
+All fields optional. → `200` Escalation.
+
+Errors: `404`; `409` not opened yet, or already sent.
+
+Mock: `put_escalation.json`.
+
+### POST /sessions/{id}/escalations/{eid}/send
+
+Hand the reviewed draft to the student's mail app. **Frontend calls it** when the student presses Send; then
+open `mailto` (`window.location.href = mailto`) and offer `eml` as a download.
+
+Body: optional `{"to": "..."}`. → `200` Escalation with `status: "sent"`, `mailto` and `eml`. The TA inbox
+lists it from now on.
+
+Errors: `404`; `409` **not opened yet** (the student has not seen the draft).
+
+Mock: `post_escalation_send.json`.
+
+### GET /ta/escalations
+
+The TA inbox: every sent or resolved escalation, newest first. **Frontend calls it** on the TA screen.
+
+→ `200`
+```json
+{"escalations": [{"id": "e-7b21d0aa", "session_id": "s-3f9a2c1e", "student_id": "local", "title": "...",
+  "step": 5, "student_line": "...", "status_of_step": "missing_condition", "trigger": "hints_exhausted",
+  "status": "sent", "updated_at": "..."}]}
+```
+
+Mock: `get_ta_escalations.json`.
+
+### GET /ta/escalations/{eid}
+
+Everything the TA needs to judge one line, internal detail included (the Lean statement and Lean's message).
+Never shown to the student. **Frontend calls it** when the TA opens an inbox item.
+
+→ `200`
+```json
+{"escalation": <Escalation>, "session_id": "...", "title": "...", "context": "...", "claim": "...",
+ "steps": [<step>, ...], "view": {"step": 5, "student_line": "...", "readback": "...", "status": "...",
+ "reason": "...", "counterexample": "...", "passes_with": "...", "depends_on": [], "lean": "...",
+ "lean_message": "...", "tactic": null, "hints_revealed": ["...", "...", "..."]}}
+```
+`steps` is the student's whole result, for context.
+
+Errors: `404`.
+
+Mock: `get_ta_escalation.json`.
+
+### POST /ta/escalations/{eid}/override
+
+The TA accepts the line. **Frontend calls it** when the TA presses "This step is fine" with a note.
+
+```json
+{"note": "k = 1 only for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof."}
+```
+→ `200` the same shape as `GET /ta/escalations/{eid}`, updated: the escalation is `resolved`, the line is
+`verified` with reason "Accepted by your TA: <note>", its revealed hints are cleared, it is removed from other
+lines' `depends_on` (their reasons are rewritten), and `proved_under` is recomputed. No Lean run. The student's
+session shows this on its next `GET`.
+
+Errors: `400` **empty note**; `404`; `409` the escalation has not been sent, or is already resolved.
+
+Mocks: `post_ta_override.json`, then `get_session_resumed.json` (the student's view afterwards).
+
+### GET /sessions/{id}/log
+
+The run log: every turn of the supervisor (what it observed, what it decided and why, which agent it ran, the
+outcome) and every agent action the student or TA caused. **Frontend calls it** for the observability panel.
+
+→ `200`
+```json
+{
+  "session_id": "s-3f9a2c1e",
+  "entries": [
+    {"seq": 3, "at": "2026-11-29T09:15:02Z", "run": 2, "turn": 1, "by": "supervisor",
+     "observed": "8 lines confirmed, no formalisation yet; budget 0/12 actions, 0 s of 600",
+     "decision": "formalise", "why": "lines are confirmed and nothing is formalised yet",
+     "agent": "lean", "action": "formalise(8 lines)", "outcome": "ok", "source": "model",
+     "seconds": 71.4, "model_calls": 1, "tokens": 1204, "retries": 0, "critic_rejections": 0,
+     "cache_hits": 0, "lean_runs": 1, "message": "8 steps formalised"}
+  ],
+  "totals": {"lean": {"actions": 1, "seconds": 71.4, "model_calls": 1, "tokens": 1204, "retries": 0,
+             "critic_rejections": 0, "cache_hits": 0, "lean_runs": 1, "fallbacks": 0}},
+  "budget": {"actions_used": 3, "actions_max": 12, "seconds_used": 98.3, "seconds_max": 600}
+}
+```
+
+| Entry field | Meaning |
+| --- | --- |
+| `run` / `turn` | Which supervisor run (each `POST /lines` starts one) and which turn of its loop. `turn` is `null` for actions the student or TA caused. |
+| `by` | `supervisor`, `student` (hint, stuck, dispute, open, send) or `ta` (override). |
+| `observed` | What the supervisor saw before deciding (one line). |
+| `decision`, `why` | What it chose to do and the rule that chose it. Decisions: `read`, `formalise`, `reformalise`, `golden`, `check`, `remember`, `offer_escalation`, `wait_for_student`, `finish`, `stop_budget`, `fail`, and for student/TA actions `hint`, `stuck`, `dispute`, `open`, `send`, `override`. |
+| `agent`, `action` | Which agent ran, and the call. `null` when the decision needs no agent (e.g. `wait_for_student`). |
+| `outcome` | `ok`, `fallback` (a deterministic fallback was used), `error` (failed; the session shows a safe message), `timeout`, `skipped`. |
+| `source` | Where the answer came from: `model`, `template`, `golden`, `fallback`, `code`, or `null`. |
+| `seconds`, `model_calls`, `tokens`, `retries`, `critic_rejections`, `cache_hits`, `lean_runs` | Cost of the action. `retries` = extra model calls inside the agent (e.g. Lean repairs). |
+| `message` | One line on the result, for the panel. |
+
+`totals` sums the entries per agent. Mock: `get_session_log.json`.
+
+### GET /students/{student_id}/patterns
+
+Memory: which kinds of mistake this student makes. **Frontend calls it** on the results view (a "Pattern
+spotted" card) and on a profile panel.
+
+→ `200`
+```json
+{
+  "student_id": "local",
+  "mistake_counts": {"hypothesis_out_of_range": 2},
+  "patterns": [{"mistake_type": "hypothesis_out_of_range", "label": "Using a hypothesis outside its range",
+    "count": 2, "spotted": true,
+    "message": "Pattern spotted: this is the 2nd time a hypothesis was used outside the range it covers.",
+    "practice_questions": ["...", "..."]}],
+  "hints_used_total": 3,
+  "ladders_started": 1
+}
+```
+`spotted` is true from 2 occurrences on; show `message` and the practice questions only then. Unknown student:
+`200` with empty counts.
+
+Mock: `get_student_patterns.json`.
+
+### POST /check
+
+Typed lines in, check result out, in one call (no photo, no confirm screen: the typed lines are the
+confirmation). **Frontend calls it** only for a quick check or a demo fallback; the normal flow is sessions.
+
+```json
+{"lines": ["...", "..."], "context": "...", "claim": "...", "student_id": "local"}
+```
+→ `200` Check result (see above) plus `"session_id"`, so hints and escalation work on it afterwards.
+Takes as long as the whole check (1 to 4 minutes). `503` with a safe message if the check could not be done.
+
+Mock: `frontend/mocks/week3_proof.json`.
+
+### GET /health
+
+`{"ok": true, "model_url": "..."}`. For checking the backend is up.
+
+---
+
+## The demo story (what the mocks show)
+
+1. `POST /sessions` with a photo → `post_sessions_photo.json` (`reading`), `get_session_reading.json`.
+2. → `get_session_awaiting_confirmation.json`: 8 lines; line 3 is flagged (read as `T(n)` where the lines
+   around it use `T(n+1)`).
+3. The student fixes line 3 and confirms: `POST /lines` → `post_lines.json` (`formalising`), then
+   `get_session_checking.json`, then `get_session_done.json`: line 5 `missing_condition` (`n >= 3`,
+   counterexample at `n = 2`), line 6 `verified` with `depends_on: [5]`, `proved_under: ["n >= 3"]`.
+4. Hints on line 5, one at a time: `post_hint_1.json`, `post_hint_2.json`, `post_hint_3.json`.
+5. Still stuck: `post_stuck.json` (an offer). (A dispute instead would give `post_dispute.json`.)
+6. Open the offer: `post_escalation_open.json` (the draft). Edit: `put_escalation.json`. Send:
+   `post_escalation_send.json`.
+7. TA: `get_ta_escalations.json`, `get_ta_escalation.json`, `post_ta_override.json`.
+8. The student's session afterwards: `get_session_resumed.json`. Line 5 accepted by the TA, line 6 plainly
+   verified, `proved_under: []`.
+9. Any time: `get_session_log.json`, `get_student_patterns.json`, `events_example.txt`.
+   `get_session_failed.json` shows the `failed` state.

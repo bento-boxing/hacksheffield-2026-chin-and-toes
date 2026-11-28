@@ -1,0 +1,128 @@
+{
+  "escalation": {
+    "id": "e-7b21d0aa",
+    "session_id": "s-3f9a2c1e",
+    "step": 5,
+    "trigger": "hints_exhausted",
+    "status": "resolved",
+    "student_message": "",
+    "draft": {
+      "subject": "Question about line 5 of my proof: T(n) ≤ 2 log₂ n for all n ≥ 2",
+      "body": "Hello,\n\nI am working on this question: prove T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nLine 5 of my proof says:\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nThe checker says this line only holds when n >= 3. It fails at n = 2: left side is 1, right side is 0.\n\nI have read all three hints and I am still not sure how to fix it. Could you have a look at this line?\n\nThank you,\nSam"
+    },
+    "to": "ta-fc2@example.ac.uk",
+    "mailto": "mailto:ta-fc2%40example.ac.uk?subject=Question%20about%20line%205%20of%20my%20proof%3A%20T%28n%29%20%E2%89%A4%202%20log%E2%82%82%20n%20for%20all%20n%20%E2%89%A5%202&body=Hello%2C%0A%0AI%20am%20working%20on%20this%20question%3A%20prove%20T%28n%29%20%E2%89%A4%202%20log%E2%82%82%20n%20for%20all%20n%20%E2%89%A5%202%2C%20where%20T%281%29%20%3D%201%2C%20T%28n%29%20%3D%20T%28%E2%8C%88n%2F3%E2%8C%89%29%20%2B%201.%0A%0ALine%205%20of%20my%20proof%20says%3A%0A%20%20%20%20By%20the%20induction%20hypothesis%2C%20T%28k%29%20%E2%89%A4%202%20log%E2%82%82%20k.%0A%0AThe%20checker%20says%20this%20line%20only%20holds%20when%20n%20%3E%3D%203.%20It%20fails%20at%20n%20%3D%202%3A%20left%20side%20is%201%2C%20right%20side%20is%200.%0A%0AI%20have%20read%20all%20three%20hints%20and%20I%20am%20still%20not%20sure%20how%20to%20fix%20it.%20Could%20you%20have%20a%20look%20at%20this%20line%3F%0A%0AThank%20you%2C%0ASam",
+    "eml": "To: ta-fc2@example.ac.uk\nSubject: Question about line 5 of my proof: T(n) ≤ 2 log₂ n for all n ≥ 2\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\nHello,\n\nI am working on this question: prove T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nLine 5 of my proof says:\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nThe checker says this line only holds when n >= 3. It fails at n = 2: left side is 1, right side is 0.\n\nI have read all three hints and I am still not sure how to fix it. Could you have a look at this line?\n\nThank you,\nSam\n",
+    "ta_note": "k = 1 only happens for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof.",
+    "created_at": "2026-11-29T09:21:40Z",
+    "updated_at": "2026-11-29T09:31:12Z"
+  },
+  "session_id": "s-3f9a2c1e",
+  "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "steps": [
+    {
+      "step": 1,
+      "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
+      "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2, and 2 log₂ 2 = 2, so T(2) ≤ 2 log₂ 2",
+      "status": "verified",
+      "reason": "Log rules.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 2,
+      "student_line": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
+      "readback": "Assume n ≥ 2 and, for every k with 2 ≤ k ≤ n, T(k) ≤ 2 log₂ k",
+      "status": "assumption",
+      "reason": "This is your assumption. It is taken as given.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 3,
+      "student_line": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+      "readback": "For n ≥ 2: T(n+1) = T(⌈(n+1)/3⌉) + 1",
+      "status": "verified",
+      "reason": "Uses an earlier line, and its conditions hold.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 4,
+      "student_line": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+      "readback": "For n ≥ 2: ⌈(n+1)/3⌉ ≤ n",
+      "status": "verified",
+      "reason": "Integer arithmetic.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 5,
+      "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+      "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+      "status": "verified",
+      "reason": "Accepted by your TA: k = 1 only happens for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof.",
+      "counterexample": "n = 2: left side is 1, right side is 0",
+      "passes_with": "n >= 3",
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 6,
+      "student_line": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+      "readback": "⌈(n+1)/3⌉ ≤ (n+3)/3, so T(n+1) = T(k) + 1 ≤ 2 log₂ k + 1 ≤ 2 log₂((n+3)/3) + 1",
+      "status": "verified",
+      "reason": "Log rules.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 7,
+      "student_line": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+      "readback": "For n ≥ 2: √2 (n+3) ≤ 3(n+1), hence 2 log₂((n+3)/3) + 1 ≤ 2 log₂(n+1)",
+      "status": "verified",
+      "reason": "Log rules.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    },
+    {
+      "step": 8,
+      "student_line": "So T(n+1) ≤ 2 log₂(n+1), which completes the induction.",
+      "readback": "T(n+1) ≤ 2 log₂(n+1)",
+      "status": "verified",
+      "reason": "Follows from the lines above by combining inequalities.",
+      "counterexample": null,
+      "passes_with": null,
+      "hints": [],
+      "depends_on": []
+    }
+  ],
+  "view": {
+    "step": 5,
+    "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+    "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+    "status": "verified",
+    "reason": "Accepted by your TA: k = 1 only happens for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof.",
+    "counterexample": "n = 2: left side is 1, right side is 0",
+    "passes_with": "n >= 3",
+    "depends_on": [],
+    "lean": "(T ((n + 1 + 2) / 3) : ℝ) ≤ 2 * Real.logb 2 ↑((n + 1 + 2) / 3)",
+    "lean_message": "MARGIN:none\nunsolved goals\nT : ℕ → ℕ\n...\nhn : 2 ≤ n\n⊢ ↑(T ((n + 1 + 2) / 3)) ≤ 2 * Real.logb 2 ↑((n + 1 + 2) / 3)",
+    "tactic": null,
+    "hints_revealed": []
+  }
+}

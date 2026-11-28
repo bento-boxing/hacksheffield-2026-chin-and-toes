@@ -1,0 +1,18 @@
+{
+  "id": "e-7b21d0aa",
+  "session_id": "s-3f9a2c1e",
+  "step": 5,
+  "trigger": "hints_exhausted",
+  "status": "opened",
+  "student_message": "",
+  "draft": {
+    "subject": "Question about line 5 of my proof: T(n) ≤ 2 log₂ n for all n ≥ 2",
+    "body": "Hello,\n\nI am working on this question: prove T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nLine 5 of my proof says:\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nThe checker says this line only holds when n >= 3. It fails at n = 2: left side is 1, right side is 0.\n\nI have read all three hints and I am still not sure how to fix it. Could you have a look at this line?\n\nThank you,\nSam"
+  },
+  "to": "ta-fc2@example.ac.uk",
+  "mailto": null,
+  "eml": null,
+  "ta_note": null,
+  "created_at": "2026-11-29T09:21:40Z",
+  "updated_at": "2026-11-29T09:23:10Z"
+}
