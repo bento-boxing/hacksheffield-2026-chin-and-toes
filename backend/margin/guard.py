@@ -13,6 +13,10 @@ _BANNED = re.compile(
     r"#|:=|\bby\b|\bsorry\b|\bimport\b|\bopen\b|\brun_cmd\b|\bmacro\b|\belab\b|\bsyntax\b|\bunsafe\b"
     r"|\bIO\b|\bdef\b|\btheorem\b|\blemma\b|\bexample\b|\binstance\b|\baxiom\b|\bset_option\b|\bnotation\b"
     r"|\battribute\b|\bnamespace\b|\bsection\b|\bend\b|\bdo\b|\bfrom\b|--|/-"
+    # added by the checker: quotations/antiquotations, attributes, goal markers, term-level tactics and
+    # escape hatches that could run code or smuggle a proof in
+    r"|`|\$|@\[|⊢|\bmatch\b|\bwhere\b|\blet\b|\bhave\b|\bshow\b|\bderiving\b|\bnative_decide\b"
+    r"|\bdecide\b|\bofReduceBool\b|\bLean\.|\bdbg_trace\b|\bpanic\b|\bmargin_\w*|\bstep\d+\b|\bmargin_goal\b"
 )
 _PAIRS = {")": "(", "]": "[", "}": "{", "⌉": "⌈", "⌋": "⌊"}
 
@@ -51,4 +55,20 @@ def validate_binders(text: str) -> str | None:
         return problem
     if not text.lstrip().startswith("("):
         return "binders must be bracketed groups like (n : ℕ)"
+    # every top-level piece must be a bracketed group "(names : type)" or "[instance]"/"{names : type}"
+    depth, start, groups = 0, None, []
+    for i, ch in enumerate(text):
+        if ch in "([{" and depth == 0:
+            start = i
+        if ch in "([{⌈⌊":
+            depth += 1
+        elif ch in ")]}⌉⌋":
+            depth -= 1
+            if depth == 0 and ch in ")]}":
+                groups.append(text[start:i + 1])
+        elif depth == 0 and not ch.isspace():
+            return "binders must be bracketed groups like (n : ℕ)"
+    for g in groups:
+        if g[0] in "({" and " : " not in g and ":" not in g:
+            return "each binder group needs a type"
     return None
