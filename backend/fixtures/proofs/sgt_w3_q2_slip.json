@@ -195,5 +195,9 @@
       "step": 13,
       "status": "note"
     }
-  ]
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  }
 }

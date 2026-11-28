@@ -134,5 +134,9 @@
       "step": 8,
       "status": "verified"
     }
-  ]
+  ],
+  "expected_summary": {
+    "reaches_claim": false,
+    "proved_under": []
+  }
 }

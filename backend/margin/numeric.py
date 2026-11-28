@@ -1188,7 +1188,8 @@ def search_detail(model: Model, variables: list[Var], target, constraints: list,
             text, a, b = _witness(ev, target, env, {})
             if not _trustworthy(model, ev.last_cmp, env, a, b):
                 continue
-            label = ", ".join(f"{k} = {fmt_num(v)}" for k, v in env.items())
+            own = free_vars(target) | (free_vars(avoid) if avoid is not None else set())
+            label = ", ".join(f"{k} = {fmt_num(v)}" for k, v in env.items() if k in own)
             out.found = Found(env, f"{label}: {text}" if label else text)
             return out
         return out

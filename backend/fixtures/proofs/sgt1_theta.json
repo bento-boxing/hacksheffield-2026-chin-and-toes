@@ -138,5 +138,9 @@
         7
       ]
     }
-  ]
+  ],
+  "expected_summary": {
+    "reaches_claim": null,
+    "proved_under": []
+  }
 }

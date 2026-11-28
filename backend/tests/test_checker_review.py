@@ -397,7 +397,70 @@ def test_unshifted_recurrence_and_failing_conjunct():
     assert r.steps[1].counterexample == "left side is 5, right side is 6"
 
 
+def test_probe_shows_lines_as_written(monkeypatch):
+    """The cascade gets `2 = x + 1` turned round; the probe (counterexamples, left/right) must not."""
+    fake = fake_lean(lambda c, p: "fail")
+    monkeypatch.setattr(checker, "run_lean", fake)
+    checker.check_proof(ProofSpec(binders="(x : ℝ)", steps=[S(1, "assumption", "2 = x + 1"), S(2, "claim", "x = 5")]))
+    src = fake.calls[0]
+    lines = src.split("\n")
+    probe = next(b for b in blocks(src) if b[3].startswith('fail "MARGIN:probe"'))
+    assert "(step1 : 2 = x + 1)" in "\n".join(lines[probe[0] - 1:probe[1]])
+    claim = next(b for b in blocks(src) if b[2] == "x = 5")
+    assert "(step1 : x + 1 = 2)" in "\n".join(lines[claim[0] - 1:claim[1]])
+
+
+def test_binders_are_checked_for_consistency(monkeypatch):
+    fake = fake_lean(lambda c, p: "fail")
+    monkeypatch.setattr(checker, "run_lean", fake)
+    checker.check_proof(ProofSpec(binders="(n : ℕ) (hn : 10 ≤ n) (ih : ∀ k : ℕ, k ≤ n → k < 5)",
+                                  steps=[S(1, "claim", "n < 5")]))
+    bc = [b for b in blocks(fake.calls[0]) if b[2] == "False" and "ih" in b[3]]
+    assert bc and "ih 10" in bc[0][3] and "ih n" in bc[0][3]
+    assert "norm_num [hn]" in bc[0][3]  # plain facts only, never [*] (a recurrence can loop)
+
+
+def test_witnesses_come_from_the_question():
+    w = checker._witnesses("(n : ℕ) (hn : 10 ≤ n) (T : ℕ → ℕ) (hT1 : T 1 = 7)", "∀ k, 5 ≤ k → k < 5")
+    assert {"0", "1", "2", "3", "10", "7", "5", "n"} <= set(w)
+
+
+def test_binder_contradiction_marks_every_claim(monkeypatch):
+    """If the binders alone prove False, no claim may come out verified."""
+    def run_(src, timeout=0):
+        msgs = []
+        for start, pl, concl, proof in blocks(src):
+            if proof.startswith('fail "MARGIN:probe"'):
+                msgs.append(LeanMessage("error", pl, 0, "MARGIN:probe\n⊢ False"))
+            else:
+                msgs.append(LeanMessage("information", pl, 0, "MARGIN:contradiction"))
+        return LeanRun(exit_code=1, messages=msgs)
+
+    monkeypatch.setattr(checker, "run_lean", run_)
+    r = checker.check_proof(ProofSpec(binders="(n : ℕ) (h : n < 0)", goal="n = 1",
+                                      steps=[S(1, "claim", "n = 1"), S(2, "assumption", "n = 2")]))
+    assert [s.status for s in r.steps] == ["not_justified", "assumption"]
+    assert "contradict each other" in r.steps[0].reason
+    assert r.reaches_claim is False
+
+
+def test_conjunction_parts_and_premises():
+    assert checker._conj_parts("a = 1 ∧ (b = 2 ∧ c = 3) ∧ d ≤ 4") == ["a = 1", "(b = 2 ∧ c = 3)", "d ≤ 4"]
+    assert checker._conj_parts("a = 1 ∧ b = 2 → c = 3") == ["a = 1 ∧ b = 2 → c = 3"]
+    assert checker._conj_parts("∀ k, k = k ∧ k = k") == ["∀ k, k = k ∧ k = k"]
+    assert checker._premises("c = 2 → x = 1 → y = 2") == ["c = 2", "x = 1"]
+    assert checker._premises("∀ k, k = 1 → k = 1") == []
+
+
 @pytest.mark.lean
 @lean
 def test_warm_up():
     assert checker.warm_up() > 0
+
+
+def test_counterexample_names_only_the_lines_own_variables():
+    hyps, _ = numeric.parse_context("c : ℝ\nn : ℕ\nh : c = (2 : ℝ) → (↑n : ℝ) ≥ (0 : ℝ)\n⊢ False")
+    m, cons = numeric.build_model(hyps)
+    target = numeric.parse_lean("(↑n : ℝ) ^ (2 : ℕ) = (↑n : ℝ)")
+    found = numeric.search(m, [numeric.Var("c", "real"), numeric.Var("n", "nat", 1)], target, cons)
+    assert found.text == "n = 2: left side is 4, right side is 2"
