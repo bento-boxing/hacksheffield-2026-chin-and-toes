@@ -329,6 +329,12 @@ def parse_reply(text: str) -> list[str]:
     """The model's reply -> transcribed lines, in order. Removes fences, chatter and math delimiters only."""
     text = text.replace("\r\n", "\n")
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    # Despite the prefill the model sometimes writes a first draft, closes a think block, then answers again
+    # in full: the answer is what follows the last </think>.
+    if "</think>" in text:
+        head, _, tail = text.rpartition("</think>")
+        text = tail if tail.strip() else head
+    text = text.replace("<think>", "")
     text = re.sub(r"^```[a-zA-Z]*\s*$", "", text, flags=re.MULTILINE)
     # Display maths split over several lines ($$\n...\n$$) or \\ line breaks: one line each.
     text = text.replace("\\\\", "\n")
@@ -363,6 +369,8 @@ DOUBT = "[?]"
 
 
 def unbalanced(text: str) -> str | None:
+    text = re.sub(r"^\s*\(?[0-9ivx]{1,4}\)\s", " ", text)  # the student's own numbering: "2) ...", "iii) ..."
+    text = re.sub(r"^\s*[a-z]\)\s", " ", text)  # "d) ..."
     stack: list[str] = []
     for ch in text:
         if ch in _PAIRS:

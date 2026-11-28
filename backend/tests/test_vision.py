@@ -66,6 +66,19 @@ def test_parse_reply_drops_leftover_think_block_and_line_breaks():
     assert parse_reply("<think>hmm</think>\na = b \\\\ c = d") == ["a = b", "c = d"]
 
 
+def test_parse_reply_keeps_only_the_answer_after_a_stray_think_close():
+    # seen on dst_lgt_w1_q2: a draft, "</think>", then the whole answer again
+    assert parse_reply("draft a\ndraft b\n</think>\n\na = 1\nb = 2") == ["a = 1", "b = 2"]
+    assert parse_reply("a = 1\n</think>\n") == ["a = 1"]
+
+
+def test_question_numbering_is_not_an_unbalanced_bracket():
+    assert flag_lines(["2) n² + 7n = O(n²)"]) == [None]
+    assert flag_lines(["iii) T(n) ≤ 2 log₂ n"]) == [None]
+    assert flag_lines(["d) 2ⁿ = Θ(2ⁿ⁻¹)"]) == [None]
+    assert "not closed" in flag_lines(["2) (n + 1"])[0]
+
+
 # ---------------------------------------------------------------- flags
 
 
