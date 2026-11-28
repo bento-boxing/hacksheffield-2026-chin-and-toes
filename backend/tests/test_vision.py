@@ -224,6 +224,17 @@ def test_one_failed_page_keeps_the_others(monkeypatch):
     ]
 
 
+def test_structured_reply_carries_the_models_doubt(monkeypatch):
+    reply = json.dumps({"lines": [{"text": "$T(1) = 1$", "unsure": False}, {"text": "2^k - 1", "unsure": True}]})
+    fake = FakeChat([reply])
+    monkeypatch.setattr(vision.llm, "chat", fake)
+    tr = vision.read_images([page()], prompt="json")
+    assert fake.calls[0]["format"] == vision.LINES_SCHEMA
+    assert [(ln.text, bool(ln.flag)) for ln in tr.lines] == [("T(1) = 1", False), ("2ᵏ − 1", True)]
+    assert "not sure" in tr.lines[1].flag
+    assert vision.parse_structured("not json") is None
+
+
 def test_strips_make_one_call_each_and_flag_loops(monkeypatch):
     fake = FakeChat(["a = 1", "b = 2\nb = 2\nb = 2\nb = 2"])
     monkeypatch.setattr(vision.llm, "chat", fake)

@@ -36,6 +36,7 @@ SETTINGS: dict[str, dict] = {
     "strips2": {"strips": 2},
     "strips3": {"strips": 3},
     "unicode": {"prompt": "unicode"},
+    "json": {"prompt": "json"},
 }
 
 _SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿᵏⁱᵃᵇᶜᵈᵉᶠᵍʰʲˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ"

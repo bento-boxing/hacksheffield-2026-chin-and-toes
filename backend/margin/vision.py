@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import re
 import statistics
 import time
@@ -51,6 +52,27 @@ PROMPTS = {
         "simplify anything, even if it looks wrong. Write [?] for anything you cannot read. "
         "Output only the lines."
     ),
+    # Structured output: the reply is forced into LINES_SCHEMA, so each line can carry the model's own doubt.
+    "json": (
+        "Transcribe the handwritten maths in this image, exactly as written, one entry per handwritten line, "
+        "top to bottom. Use LaTeX for the maths. Copy the symbols as written: never correct, finish or "
+        "simplify anything, even if it looks wrong. Set \"unsure\" to true for a line you cannot read with "
+        "confidence."
+    ),
+}
+LINES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "unsure": {"type": "boolean"}},
+                "required": ["text", "unsure"],
+            },
+        }
+    },
+    "required": ["lines"],
 }
 DEFAULT_PROMPT = "latex"
 
@@ -285,6 +307,23 @@ _PREAMBLE = re.compile(
 )
 
 
+def parse_structured(text: str) -> tuple[list[str], list[bool]] | None:
+    """A reply in LINES_SCHEMA form -> (lines, unsure). None when the reply is not that JSON."""
+    try:
+        items = json.loads(text)["lines"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    lines: list[str] = []
+    unsure: list[bool] = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict):
+            continue
+        for part in parse_reply(str(it.get("text", ""))):
+            lines.append(part)
+            unsure.append(bool(it.get("unsure")))
+    return lines, unsure
+
+
 def parse_reply(text: str) -> list[str]:
     """The model's reply -> transcribed lines, in order. Removes fences, chatter and math delimiters only."""
     text = text.replace("\r\n", "\n")
@@ -396,7 +435,7 @@ def collapse_loops(lines: list[str], keep: int = 2) -> tuple[list[str], bool]:
 # ---------------------------------------------------------------- the agent
 
 
-def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str) -> llm.LLMReply:
+def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str, structured: bool) -> llm.LLMReply:
     messages = [
         # Images go on the user turn directly: llm.chat's `images=` would attach them to the last message,
         # which here is the assistant prefill.
@@ -409,6 +448,7 @@ def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str) -> ll
         role="vision",
         options={"num_predict": num_predict},
         keep_alive=keep_alive,
+        format=LINES_SCHEMA if structured else None,
     )
 
 
@@ -429,11 +469,14 @@ def read_images(
                  ("num_predict", num_predict)):
         if v is not None:
             opt[k] = v
-    text_prompt = PROMPTS.get(prompt or DEFAULT_PROMPT, prompt or PROMPTS[DEFAULT_PROMPT])
+    prompt = prompt or DEFAULT_PROMPT
+    text_prompt = PROMPTS.get(prompt, prompt)  # a name from PROMPTS, or the prompt text itself
+    structured = prompt == "json"
 
     if not images:
         return _fallback([1], start)
     texts: list[str] = []
+    unsure: list[bool] = []
     pages: list[int] = []
     loop_pages: set[int] = set()
     failed: list[int] = []
@@ -450,20 +493,24 @@ def read_images(
         if p in failed:
             continue
         try:
-            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m")
+            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured)
         except Exception:  # model server down, timeout, ...
             failed.append(p)
             continue
-        got, looped = collapse_loops(parse_reply(reply.text))
+        parsed = parse_structured(reply.text) if structured else None
+        got, doubt = parsed if parsed is not None else (parse_reply(reply.text), [])
+        kept, looped = collapse_loops(got)
         if looped:
             loop_pages.add(p)
-        texts += got
-        pages += [p] * len(got)
+        texts += kept
+        # the model's own doubt, per line (dropped if a loop was collapsed: the positions moved)
+        unsure += doubt if len(doubt) == len(kept) else [False] * len(kept)
+        pages += [p] * len(kept)
 
     if not texts:
         return _fallback(sorted(set(failed)) or [1], start)
 
-    flags = flag_lines(texts)
+    flags = flag_lines(texts, unsure)
     lines: list[Line] = []
     for t, p, f in zip(texts, pages, flags):
         unreadable = t.strip() in (DOUBT, "[unreadable]", "[illegible]")
