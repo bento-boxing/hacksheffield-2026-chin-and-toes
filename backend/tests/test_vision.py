@@ -35,7 +35,7 @@ def png(im: Image.Image) -> bytes:
         (r"x^{\alpha+q}", "x^(α+q)"),  # no Unicode superscript q: fall back to ^(...)
         (r"\left( \frac{n+3}{3} \right)^2", "( (n+3)/3 )²"),
         (r"\text{hence } a \leq b", "hence a ≤ b"),
-        (r"\weird{x}", "weirdx"),  # unknown command: keep the content, never drop it
+        (r"\weird{x}", r"\weird{x}"),  # unknown command: kept visibly with its argument (and flagged)
         ("3h²-lc+6h", "3h²−lc+6h"),
         ("a non-zero x-1", "a non-zero x−1"),
     ],
@@ -179,6 +179,8 @@ class FakeChat:
         r = self.replies.pop(0)
         if isinstance(r, Exception):
             raise r
+        if isinstance(r, tuple):  # (text, output_tokens)
+            return llm.LLMReply(text=r[0], seconds=1.0, output_tokens=r[1])
         return llm.LLMReply(text=r, seconds=1.0)
 
 
@@ -260,6 +262,148 @@ def test_strips_make_one_call_each_and_flag_loops(monkeypatch):
     assert "repeating" in tr.lines[-1].flag
 
 
+# ---------------------------------------------------------------- review fixes (each test failed before its fix)
+
+# The converter's contract, as exact outputs: grouping must survive (extra brackets are fine, missing ones are
+# not), and a script is either all Unicode or written ^(...) / _(...) in full.
+CONVERTER_CASES = [
+    # fractions next to letters, numbers and brackets (review item 1)
+    (r"\frac{1}{2n}", "1/(2n)"),
+    (r"\frac{1}{3}n", "(1/3)n"),
+    (r"\frac{n+1}{2}k", "((n+1)/2)k"),
+    (r"2\log_2\frac{n+3}{3}", "2log₂((n+3)/3)"),
+    (r"2 \log_2 \frac{n+3}{3} + 1", "2 log₂ ((n+3)/3) + 1"),
+    (r"\frac{1}{3} n", "(1/3) n"),
+    (r"x + \frac{a}{b}", "x + a/b"),
+    (r"\frac{3}{4}(n+1)", "(3/4)(n+1)"),
+    (r"1/\frac{2}{3}", "1/(2/3)"),
+    (r"\frac{1}{2}(3k^2-k)", "½(3k²−k)"),
+    (r"\frac{1}{2} (3h^{2} - l)", "½ (3h² − l)"),
+    (r"\frac{1}{2}", "½"),
+    (r"\frac{1}{2}n(n+1)", "(1/2)n(n+1)"),
+    (r"\frac{1}{2}^n", "(1/2)ⁿ"),
+    (r"\frac{1}{2}\frac{1}{2}", "(1/2)(1/2)"),
+    (r"\frac{n}{2}+1", "n/2+1"),
+    (r"= \frac{k^2+k}{2} + k+1", "= (k²+k)/2 + k+1"),
+    (r"\lceil \frac{n+1}{3} \rceil", "⌈ (n+1)/3 ⌉"),
+    (r"\left\lceil \frac{n}{3} \right\rceil", "⌈ n/3 ⌉"),
+    (r"T(\lceil\frac{n+1}{3}\rceil)", "T(⌈(n+1)/3⌉)"),
+    (r"\frac{(n+1)}{2}", "(n+1)/2"),
+    (r"\frac{-1}{2}", "(−1)/2"),
+    (r"2^n \leq \frac{c_2}{2} \times 2^{n-1}", "2ⁿ ≤ c₂/2 × 2ⁿ⁻¹"),
+    (r"\frac{2^n}{2}", "(2ⁿ)/2"),
+    (r"\frac{\sqrt{2}}{3}(n+3)", "((√2)/3)(n+3)"),
+    # nested fractions
+    (r"\frac{1}{\frac{2}{3}}", "1/(2/3)"),
+    (r"\frac{\frac{1}{2}}{3}", "½/3"),
+    (r"\frac{a}{\frac{b}{c}+1}", "a/(b/c+1)"),
+    # scripts with braces
+    (r"2^{k+1}-1", "2ᵏ⁺¹−1"),
+    (r"x_{10}", "x₁₀"),
+    (r"x^{2q}", "x^(2q)"),
+    (r"e^{x^2}", "e^(x²)"),
+    (r"x^{1/2}", "x^(1/2)"),
+    (r"\log_{2} n", "log₂ n"),
+    (r"\sqrt{x}^2", "(√x)²"),
+    # scripts without braces (review item 2)
+    ("2^(k+1)", "2ᵏ⁺¹"),
+    ("2^10", "2¹⁰"),
+    ("x^-1", "x⁻¹"),
+    ("log_10 n", "log₁₀ n"),
+    ("a_12", "a₁₂"),
+    ("x^(1/2)", "x^(1/2)"),
+    ("2^k+1", "2ᵏ+1"),
+    ("x^2n", "x²n"),
+    # unknown or special commands (review item 6)
+    (r"\hat{x}", "x̂"),
+    (r"\mathcal{O}(n)", "O(n)"),
+    (r"\sqrt[3]{x}", "∛x"),
+    (r"\sqrt[5]{x+1}", "⁵√(x+1)"),
+    (r"a \pmod{3}", "a (mod 3)"),
+    (r"{n \choose k}", "(n choose k)"),
+]
+
+
+@pytest.mark.parametrize("tex, want", CONVERTER_CASES)
+def test_converter_keeps_grouping(tex, want):
+    assert clean_line(tex) == want
+
+
+def test_leading_minus_is_kept_unless_every_line_is_a_bullet():  # item 3
+    assert parse_reply("- (k+1) ≤ 0") == ["− (k+1) ≤ 0"]
+    assert parse_reply("x = 1\n- (k+1) ≤ 0") == ["x = 1", "− (k+1) ≤ 0"]
+    assert parse_reply("- a = b\n- c = d") == ["a = b", "c = d"]
+    assert parse_reply("* a\n* b") == ["a", "b"]
+
+
+def test_an_empty_page_is_a_failed_page(monkeypatch):  # item 4
+    monkeypatch.setattr(vision.llm, "chat", FakeChat(["a = 1", "", "c = 3"]))
+    tr = vision.read_images([page(), page(), page()])
+    assert tr.source == "fallback"
+    assert [(ln.page, ln.text, ln.flag) for ln in tr.lines] == [
+        (1, "a = 1", None), (2, "", vision.FALLBACK_FLAG), (3, "c = 3", None)]
+
+
+def test_a_reply_cut_at_the_token_cap_drops_its_last_line_and_says_so(monkeypatch):  # item 5
+    reply = "\n".join(f"= {k}" for k in range(60)) + "\n= \\frac{1}{"
+    monkeypatch.setattr(vision.llm, "chat", FakeChat([(reply, 1200)]))
+    tr = vision.read_images([page()], num_predict=1200)
+    assert len(tr.lines) == 60
+    assert tr.lines[-1].text == "= 59"
+    assert vision.STOPPED_EARLY in tr.lines[-1].flag
+    assert not any("()" in ln.text for ln in tr.lines)
+    # under the cap: nothing dropped
+    monkeypatch.setattr(vision.llm, "chat", FakeChat([("a = 1\nb = 2", 10)]))
+    assert [ln.text for ln in vision.read_images([page()], num_predict=1200).lines] == ["a = 1", "b = 2"]
+
+
+def test_incomplete_latex_invents_no_brackets_and_is_flagged():  # item 5
+    [(t, notes)] = vision.parse_reply_detailed("= \\frac{1}{")
+    assert "()" not in t and notes == [vision.INCOMPLETE]
+
+
+def test_unknown_commands_are_kept_and_flag_the_line(monkeypatch):  # item 6
+    [(t, notes)] = vision.parse_reply_detailed(r"\frob{x} + 1")
+    assert t == r"\frob{x} + 1" and notes == [r"could not convert \frob"]
+    monkeypatch.setattr(vision.llm, "chat", FakeChat([r"a = 1" + "\n" + r"\frob{x} + 1"]))
+    tr = vision.read_images([page()])
+    assert tr.lines[0].flag is None
+    assert "could not convert" in tr.lines[1].flag
+
+
+def test_cut_off_think_block_and_refusal(monkeypatch):  # item 7
+    assert parse_reply("x = 1\n<think>\nI should look at the second line") == ["x = 1"]
+    assert parse_reply("draft\n</think>\nx = 1\n</think>\n") == ["x = 1"]
+    monkeypatch.setattr(vision.llm, "chat", FakeChat(["<think>\nThe image shows a proof. Let me"]))
+    assert vision.read_images([page()]).source == "fallback"
+    monkeypatch.setattr(vision.llm, "chat", FakeChat(["I'm sorry, but I can't read the handwriting in this image."]))
+    tr = vision.read_images([page()])
+    assert tr.source == "fallback" and tr.lines[0].flag == vision.FALLBACK_FLAG
+    assert not vision.is_refusal("Since true for n=1, by induction it holds.")
+
+
+def coloured_page(colour) -> bytes:
+    im = Image.new("RGB", (800, 400), (250, 248, 242))
+    d = ImageDraw.Draw(im)
+    for k in range(4):  # black working
+        d.rectangle((40, 30 + 80 * k, 600, 44 + 80 * k), fill=(20, 20, 20))
+    if colour:  # a marker note: a sizeable block of coloured strokes
+        for k in range(3):
+            d.rectangle((420, 60 + 80 * k, 780, 72 + 80 * k), fill=colour)
+    d.line((700, 20, 720, 35), fill=(40, 200, 120), width=3)  # a small green tick: never enough on its own
+    return png(im)
+
+
+def test_marker_ink_flags_the_page(monkeypatch):  # item 8
+    assert vision.colour_note(vision.load(coloured_page(None))) is None
+    assert vision.colour_note(vision.load(coloured_page((130, 60, 220)))) == "purple"
+    assert vision.colour_note(vision.load(coloured_page((40, 200, 120)))) == "green"
+    monkeypatch.setattr(vision.llm, "chat", FakeChat(["a = 1\nb = 2", "c = 3"]))
+    tr = vision.read_images([coloured_page((130, 60, 220)), coloured_page(None)])
+    assert "another colour (purple)" in tr.lines[0].flag
+    assert tr.lines[1].flag is None and tr.lines[2].flag is None
+
+
 # ---------------------------------------------------------------- the private test set and the real model
 
 
@@ -283,6 +427,27 @@ def test_test_set_has_every_handwritten_fixture():
                 Image.open(c).verify()
 
 
+def skip_unless_model_server(timeout: float = 2.0) -> None:
+    """`model` tests skip, rather than fail or hang, when the model server does not answer quickly."""
+    if not config.MODEL_URL:
+        pytest.skip("MODEL_URL is not set")
+    import httpx
+
+    try:
+        httpx.get(f"{config.MODEL_URL}/api/tags", timeout=timeout).raise_for_status()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"model server not reachable: {e!r}")
+
+
+def test_model_tests_skip_when_the_server_is_unreachable(monkeypatch):
+    monkeypatch.setattr(config, "MODEL_URL", "http://127.0.0.1:9")  # discard port: refused at once
+    with pytest.raises(pytest.skip.Exception):
+        skip_unless_model_server(timeout=0.5)
+    monkeypatch.setattr(config, "MODEL_URL", "")
+    with pytest.raises(pytest.skip.Exception):
+        skip_unless_model_server()
+
+
 def test_scoring_helpers():
     from tests.vision_eval import norm, score
 
@@ -298,8 +463,7 @@ def test_reads_a_real_page():
     ts = _test_set()
     if not ts.is_dir():
         pytest.skip("handwritten_notes/test_set/ is not on this machine")
-    if not config.MODEL_URL:
-        pytest.skip("MODEL_URL is not set")
+    skip_unless_model_server()
     from tests.vision_eval import evaluate
 
     r = evaluate("fc2_notes_w3_hanoi")

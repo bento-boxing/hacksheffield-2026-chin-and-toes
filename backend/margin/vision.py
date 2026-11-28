@@ -14,9 +14,11 @@ continue after it, so the model answers straight away (measured: 164 -> 10 outpu
 It still sometimes writes a draft, a stray "</think>" and the answer again; `parse_reply` keeps the last part.
 
 Speed: Ollama resizes every image to about 1,100-1,200 prompt tokens whatever its pixel size (800x345, 800x1131
-and half-page strips all cost the same), so a page is ~20 s of prompt evaluation plus ~30 tokens/s of output:
-25-55 s per page on the shared CPU. Strips double the cost; `num_predict` stops a repetition loop.
-Accuracy on the 10-proof test set (whole page, unicode prompt): 77% characters, 34% of lines exactly right.
+and half-page strips all cost the same), so a page is ~20 s of prompt evaluation plus ~30 tokens/s of output.
+Measured on the shared CPU over the 15 test pages (model time per call, waiting for the slot excluded): mean
+45 s, median 43 s, 26-54 s for a normal page, and 95 s for the one page whose reply looped until `num_predict`
+(1200) stopped it. Strips double the cost.
+Accuracy on the 10-proof test set (whole page, unicode prompt): about 77% of characters, a third of lines exact.
 """
 
 from __future__ import annotations
@@ -96,13 +98,22 @@ DEFAULTS = {
 
 def preprocess(data: bytes, *, width: int = 800, max_height: int = 1400, grey: bool = True) -> Image.Image:
     """Decode, fix the camera orientation, optionally greyscale + autocontrast, and shrink to fit."""
+    return prepare(load(data), width=width, max_height=max_height, grey=grey)
+
+
+def load(data: bytes) -> Image.Image:
+    """Decode to RGB, upright (EXIF orientation), transparency flattened onto white."""
     im = Image.open(io.BytesIO(data))
     im = ImageOps.exif_transpose(im)
     if im.mode in ("RGBA", "LA", "P"):
         im = im.convert("RGBA")
         bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
         im = Image.alpha_composite(bg, im)
-    im = im.convert("RGB")
+    return im.convert("RGB")
+
+
+def prepare(im: Image.Image, *, width: int = 800, max_height: int = 1400, grey: bool = True) -> Image.Image:
+    """Greyscale + autocontrast (optional) and shrink to fit `width` x `max_height`."""
     if grey:
         g = ImageOps.grayscale(im)
         g = ImageOps.autocontrast(g, cutoff=1)
@@ -165,36 +176,75 @@ def split_strips(im: Image.Image, n: int) -> list[Image.Image]:
 
 
 # ---------------------------------------------------------------- LaTeX -> plain Unicode
+#
+# Rule: verbatim must survive the conversion. Extra brackets never change the maths; missing ones do. So a
+# fraction's numerator and denominator are bracketed unless each is a bare number or a single letter, and the
+# whole fraction is bracketed unless it stands alone (between spaces, relations or brackets). A super- or
+# subscript is written in Unicode only if every character has a Unicode form; otherwise ^(...) / _(...) in full.
+# Anything the converter does not understand is kept visibly (\name) and the line is flagged.
 
 _SUP = dict(zip("0123456789+-−=()nkiabcdefghjlmoprstuvwxyz", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿᵏⁱᵃᵇᶜᵈᵉᶠᵍʰʲˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ"))
 _SUB = dict(zip("0123456789+-−=()aehklmnopstijruvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕₖₗₘₙₒₚₛₜᵢⱼᵣᵤᵥₓ"))
 
 _SYMBOLS = {
     r"\leqslant": "≤", r"\geqslant": "≥", r"\leq": "≤", r"\geq": "≥", r"\le": "≤", r"\ge": "≥",
-    r"\neq": "≠", r"\ne": "≠", r"\approx": "≈", r"\sim": "~", r"\equiv": "≡",
+    r"\neq": "≠", r"\ne": "≠", r"\approx": "≈", r"\sim": "~", r"\equiv": "≡", r"\ll": "≪", r"\gg": "≫",
     r"\cdot": "·", r"\cdots": "⋯", r"\ldots": "…", r"\dots": "…", r"\times": "×", r"\div": "÷", r"\pm": "±",
-    r"\lceil": "⌈", r"\rceil": "⌉", r"\lfloor": "⌊", r"\rfloor": "⌋",
+    r"\mp": "∓", r"\ast": "*", r"\star": "⋆", r"\circ": "∘", r"\prime": "′",
+    r"\lceil": "⌈", r"\rceil": "⌉", r"\lfloor": "⌊", r"\rfloor": "⌋", r"\langle": "⟨", r"\rangle": "⟩",
+    r"\lvert": "|", r"\rvert": "|", r"\vert": "|", r"\mid": "|", r"\lVert": "‖", r"\rVert": "‖", r"\Vert": "‖",
     r"\forall": "∀", r"\exists": "∃", r"\in": "∈", r"\notin": "∉", r"\subseteq": "⊆", r"\subset": "⊂",
+    r"\cup": "∪", r"\cap": "∩", r"\emptyset": "∅", r"\varnothing": "∅", r"\setminus": "∖",
+    r"\neg": "¬", r"\lnot": "¬", r"\land": "∧", r"\wedge": "∧", r"\lor": "∨", r"\vee": "∨",
     r"\therefore": "∴", r"\because": "∵", r"\implies": "⇒", r"\Rightarrow": "⇒", r"\rightarrow": "→",
-    r"\to": "→", r"\Leftrightarrow": "⇔", r"\iff": "⇔", r"\leftarrow": "←", r"\mapsto": "↦",
-    r"\infty": "∞", r"\sum": "Σ", r"\prod": "Π", r"\partial": "∂",
-    r"\Theta": "Θ", r"\theta": "θ", r"\Omega": "Ω", r"\omega": "ω", r"\alpha": "α", r"\beta": "β",
-    r"\gamma": "γ", r"\delta": "δ", r"\Delta": "Δ", r"\epsilon": "ε", r"\varepsilon": "ε", r"\lambda": "λ",
-    r"\mu": "μ", r"\pi": "π", r"\sigma": "σ", r"\phi": "φ", r"\varphi": "φ",
+    r"\to": "→", r"\Leftrightarrow": "⇔", r"\iff": "⇔", r"\leftarrow": "←", r"\Leftarrow": "⇐", r"\mapsto": "↦",
+    r"\infty": "∞", r"\sum": "Σ", r"\prod": "Π", r"\partial": "∂", r"\int": "∫",
+    r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\Gamma": "Γ", r"\delta": "δ", r"\Delta": "Δ",
+    r"\epsilon": "ε", r"\varepsilon": "ε", r"\zeta": "ζ", r"\eta": "η", r"\theta": "θ", r"\Theta": "Θ",
+    r"\kappa": "κ", r"\lambda": "λ", r"\Lambda": "Λ", r"\mu": "μ", r"\nu": "ν", r"\xi": "ξ", r"\pi": "π",
+    r"\Pi": "Π", r"\rho": "ρ", r"\sigma": "σ", r"\Sigma": "Σ", r"\tau": "τ", r"\phi": "φ", r"\varphi": "φ",
+    r"\Phi": "Φ", r"\chi": "χ", r"\psi": "ψ", r"\Psi": "Ψ", r"\omega": "ω", r"\Omega": "Ω",
     r"\log": "log", r"\ln": "ln", r"\exp": "exp", r"\sin": "sin", r"\cos": "cos", r"\tan": "tan",
-    r"\max": "max", r"\min": "min", r"\lim": "lim",
+    r"\max": "max", r"\min": "min", r"\lim": "lim", r"\gcd": "gcd", r"\deg": "deg",
+    r"\bmod": " mod ", r"\mod": " mod ", r"\colon": ":", r"\choose": " choose ",
     r"\quad": " ", r"\qquad": " ", r"\,": " ", r"\;": " ", r"\:": " ", r"\!": "", r"\ ": " ",
-    r"\{": "{", r"\}": "}", r"\%": "%", r"\&": "&", r"\#": "#", r"\_": "_",
-    r"\checkmark": "",
+    r"\{": "{", r"\}": "}", r"\%": "%", r"\&": "&", r"\#": "#", r"\_": "_", r"\|": "‖",
+    r"\checkmark": "", r"\hfill": "", r"\noindent": "",
 }
+# Commands whose argument is kept as it is (only the font or the box changes).
+_PLAIN = {r"\text", r"\mathrm", r"\textrm", r"\mathit", r"\textit", r"\operatorname", r"\mathbf", r"\textbf",
+          r"\boxed", r"\underline", r"\overline", r"\mbox", r"\mathcal", r"\mathsf", r"\mathscr", r"\mathfrak",
+          r"\mathtt", r"\texttt", r"\emph", r"\textsf", r"\bm", r"\boldsymbol"}
+_ACCENTS = {r"\hat": "̂", r"\widehat": "̂", r"\bar": "̄", r"\tilde": "̃",
+            r"\widetilde": "̃", r"\vec": "⃗", r"\dot": "̇", r"\ddot": "̈"}
+_SIZERS = {r"\left", r"\right", r"\big", r"\Big", r"\bigg", r"\Bigg", r"\bigl", r"\bigr", r"\Bigl", r"\Bigr",
+           r"\biggl", r"\biggr", r"\displaystyle", r"\textstyle", r"\limits", r"\nolimits"}
+_DROP_ARG = {r"\begin", r"\end", r"\hspace", r"\vspace", r"\tag", r"\label"}
 _BLACKBOARD = {"N": "ℕ", "R": "ℝ", "Z": "ℤ", "Q": "ℚ", "C": "ℂ"}
 
+# A fraction "stands alone" unless the nearest non-space character on either side binds to it: a letter or digit
+# written next to it (2 log₂ (n+3)/3, 1/3 n), a closing or opening bracket, a script, a root or another "/".
+# + − = ≤ etc. bind more loosely than "/", so "(k²+k)/2 + k+1" needs no extra brackets.
+_SCRIPTS = set("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿᵏⁱᵃᵇᶜᵈᵉᶠᵍʰʲˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕₖₗₘₙₒₚₛₜᵢⱼᵣᵤᵥₓ")
+_BINDS_LEFT = set(")]⌉⌋/√∛∜½!'′") | _SCRIPTS  # just before the fraction
+_BINDS_RIGHT = set("([⌈⌊/√∛∜½^_") | _SCRIPTS  # just after it
 
-def _group(s: str, i: int) -> tuple[str, int]:
-    """Read one TeX argument at s[i:]: a {...} group (nesting-aware) or one character. Returns (text, end)."""
+
+def _binds(ch: str, side: set[str]) -> bool:
+    return bool(ch) and (ch.isalnum() or ch in side)
+
+
+# A bare number, or one letter with Unicode sub/superscripts (c₂, 2ⁿ is not: that is a number and a script).
+_BARE = re.compile(r"\d+(?:\.\d+)?|[A-Za-zα-ωΑ-Ω][₀₁₂₃₄₅₆₇₈₉ₐₑₕₖₗₘₙₒₚₛₜᵢⱼᵣᵤᵥₓ]*[²³]?|½")
+INCOMPLETE = "incomplete LaTeX"
+
+
+def _group(s: str, i: int, notes: list[str]) -> tuple[str, int]:
+    """Read one TeX argument at s[i:]: a {...} group (nesting-aware), a command, or one character."""
     while i < len(s) and s[i] == " ":
         i += 1
     if i >= len(s):
+        notes.append(INCOMPLETE)
         return "", i
     if s[i] == "{":
         depth, j = 0, i
@@ -206,6 +256,7 @@ def _group(s: str, i: int) -> tuple[str, int]:
                 if depth == 0:
                     return s[i + 1 : j], j + 1
             j += 1
+        notes.append(INCOMPLETE)
         return s[i + 1 :], len(s)
     if s[i] == "\\":
         m = re.match(r"\\[A-Za-z]+", s[i:])
@@ -214,22 +265,58 @@ def _group(s: str, i: int) -> tuple[str, int]:
     return s[i], i + 1
 
 
+def _script_arg(s: str, i: int, notes: list[str]) -> tuple[str, int]:
+    """The argument of ^ or _: a {...} group, a (...) group (to its matching bracket), a signed number,
+    a sign and one symbol, or one character."""
+    if i < len(s) and s[i] == "(":
+        depth, j = 0, i
+        while j < len(s):
+            if s[j] == "(":
+                depth += 1
+            elif s[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    return s[i + 1 : j], j + 1
+            j += 1
+        notes.append(INCOMPLETE)
+        return s[i + 1 :], len(s)
+    m = re.match(r"[+\-−]?(?:\d+(?:\.\d+)?|[A-Za-z])", s[i:]) if i < len(s) and s[i] in "+-−0123456789" else None
+    if m:
+        return m.group(0), i + len(m.group(0))
+    return _group(s, i, notes)
+
+
 def _script(text: str, table: dict[str, str], marker: str) -> str:
-    """Superscript/subscript `text` with Unicode if every character has a form, else ^(...) / _(...)."""
+    """Raise/lower `text` in Unicode only if every character has a form; else write marker(...) in full."""
     text = text.strip()
     if text and all(c in table for c in text):
         return "".join(table[c] for c in text)
-    return f"{marker}{text}" if len(text) == 1 else f"{marker}({text})"
+    if not text:
+        return marker  # nothing to raise (incomplete; noted by the caller), so invent nothing
+    if len(text) == 1:
+        return marker + text
+    return f"{marker}({text})"
 
 
-def _wrap(t: str) -> str:
-    """Parenthesise a fraction part unless it is a single number or symbol."""
+def _part(t: str) -> str:
+    """A numerator or denominator: bracketed unless it is a bare number or a single letter."""
     t = t.strip()
-    return t if re.fullmatch(r"[\w.√⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]+", t) else f"({t})"
+    return t if _BARE.fullmatch(t) or not t or _one_group(t) else f"({t})"
 
 
-def latex_to_unicode(s: str) -> str:
-    """Turn the LaTeX a vision model likes to write into the plain Unicode maths of `Line.text`."""
+def _one_group(t: str) -> bool:
+    """Is `t` a single bracketed group, "(...)" whose opening bracket closes at the very end?"""
+    if not (t.startswith("(") and t.endswith(")")):
+        return False
+    depth = 0
+    for k, ch in enumerate(t):
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0 and k < len(t) - 1:
+            return False
+    return depth == 0
+
+
+def _convert(s: str, notes: list[str]) -> str:
     out: list[str] = []
     i = 0
     while i < len(s):
@@ -238,38 +325,74 @@ def latex_to_unicode(s: str) -> str:
             m = re.match(r"\\([A-Za-z]+|.)", s[i:])
             name = "\\" + (m.group(1) if m else "")
             i += len(name)
-            if name in (r"\frac", r"\dfrac", r"\tfrac"):
-                a, i = _group(s, i)
-                b, i = _group(s, i)
-                a, b = latex_to_unicode(a), latex_to_unicode(b)
-                if (a.strip(), b.strip()) == ("1", "2"):
+            if name in (r"\frac", r"\dfrac", r"\tfrac", r"\cfrac"):
+                a, i = _group(s, i, notes)
+                b, i = _group(s, i, notes)
+                a, b = _convert(a, notes).strip(), _convert(b, notes).strip()
+                rest = _convert(s[i:], [])  # what the rest of the line turns into
+                nxt = rest[:1]
+                left_free = not _binds("".join(out).rstrip()[-1:], _BINDS_LEFT)
+                right_free = not _binds(rest.lstrip()[:1], _BINDS_RIGHT)
+                if (a, b) == ("1", "2") and left_free and (nxt in ("", " ", "(", "[", ")", "]")):
                     out.append("½")
+                elif not a or not b:
+                    out.append(f"{_part(a)}/{_part(b)}")  # incomplete: noted by _group, nothing invented
                 else:
-                    out.append(f"{_wrap(a)}/{_wrap(b)}")
+                    frac = f"{_part(a)}/{_part(b)}"
+                    out.append(frac if left_free and right_free else f"({frac})")
             elif name in (r"\binom", r"\dbinom", r"\tbinom"):
-                a, i = _group(s, i)
-                b, i = _group(s, i)
-                out.append(f"({latex_to_unicode(a).strip()} choose {latex_to_unicode(b).strip()})")
+                a, i = _group(s, i, notes)
+                b, i = _group(s, i, notes)
+                out.append(f"({_convert(a, notes).strip()} choose {_convert(b, notes).strip()})")
             elif name == r"\sqrt":
-                a, i = _group(s, i)
-                a = latex_to_unicode(a).strip()
-                out.append("√" + (a if re.fullmatch(r"\w", a) else f"({a})"))
-            elif name in (r"\text", r"\mathrm", r"\textrm", r"\mathit", r"\textit", r"\operatorname",
-                          r"\mathbf", r"\textbf", r"\boxed", r"\underline", r"\overline", r"\mbox"):
-                a, i = _group(s, i)
-                out.append(latex_to_unicode(a))
+                index = ""
+                j = i
+                while j < len(s) and s[j] == " ":
+                    j += 1
+                if j < len(s) and s[j] == "[":
+                    k = s.find("]", j)
+                    if k < 0:
+                        notes.append(INCOMPLETE)
+                        k = len(s)
+                    index, i = _convert(s[j + 1 : k], notes).strip(), k + 1
+                a, i = _group(s, i, notes)
+                a = _convert(a, notes).strip()
+                root = "√" if not index else {"3": "∛", "4": "∜"}.get(index, _script(index, _SUP, "^") + "√")
+                rooted = root + (a if _BARE.fullmatch(a) or _one_group(a) else f"({a})")
+                # √x followed by a script: (√x)², never the ambiguous √x²
+                out.append(f"({rooted})" if s[i : i + 1] in ("^", "_") else rooted)
+            elif name in _PLAIN:
+                a, i = _group(s, i, notes)
+                out.append(_convert(a, notes))
+            elif name in _ACCENTS:
+                a, i = _group(s, i, notes)
+                a = _convert(a, notes).strip()
+                out.append(a + _ACCENTS[name] if len(a) == 1 else f"{name}{{{a}}}")
+                if len(a) != 1:
+                    notes.append(f"could not convert {name}")
             elif name in (r"\mathbb", r"\Bbb"):
-                a, i = _group(s, i)
+                a, i = _group(s, i, notes)
                 out.append(_BLACKBOARD.get(a.strip(), a))
-            elif name in (r"\left", r"\right", r"\big", r"\Big", r"\bigg", r"\Bigg", r"\bigl", r"\bigr",
-                          r"\Bigl", r"\Bigr", r"\displaystyle", r"\limits"):
+            elif name == r"\pmod":
+                a, i = _group(s, i, notes)
+                out.append(f" (mod {_convert(a, notes).strip()})")
+            elif name == r"\not":
+                nxt_cmd, i = _group(s, i, notes)
+                neg = {"=": "≠", r"\equiv": "≢", r"\in": "∉", r"\mid": "∤", "<": "≮", ">": "≯", r"\le": "≰",
+                       r"\leq": "≰", r"\ge": "≱", r"\geq": "≱", r"\subset": "⊄", r"\subseteq": "⊈"}
+                if nxt_cmd in neg:
+                    out.append(neg[nxt_cmd])
+                else:
+                    out.append(r"\not" + nxt_cmd)
+                    notes.append(r"could not convert \not")
+            elif name in _SIZERS:
                 if i < len(s) and s[i] == ".":  # \left. / \right.
                     i += 1
-                elif s[i : i + 2] in (r"\{", r"\}"):
-                    out.append(s[i + 1])
+                elif s[i : i + 2] in (r"\{", r"\}", r"\|"):
+                    out.append({"{": "{", "}": "}", "|": "‖"}[s[i + 1]])
                     i += 2
-            elif name in (r"\begin", r"\end"):
-                _, i = _group(s, i)  # drop environment names (aligned, array, ...)
+            elif name in _DROP_ARG:
+                _, i = _group(s, i, notes)  # environment names (aligned, array, ...), spacing, labels
             elif name == "\\\\":
                 out.append("\n")
             elif name in _SYMBOLS:
@@ -279,14 +402,25 @@ def latex_to_unicode(s: str) -> str:
                     out.append(" ")
                     i += 1
             else:
-                out.append(name[1:])  # unknown command: keep its name, never drop content
+                # Unknown: keep it visibly, with its argument, and flag the line. Never drop content.
+                notes.append(f"could not convert {name}")
+                arg = ""
+                if i < len(s) and s[i] == "{":
+                    a, i = _group(s, i, notes)
+                    arg = "{" + _convert(a, notes) + "}"
+                out.append(name + arg)
         elif c in "^_":
-            arg, i = _group(s, i + 1)
-            arg = latex_to_unicode(arg)
+            arg, i = _script_arg(s, i + 1, notes)
+            arg = _convert(arg, notes)
             out.append(_script(arg, _SUP if c == "^" else _SUB, c))
-        elif c in "{}":
-            i += 1
-        elif c == "&":
+        elif c == "{" and re.search(r"\\(choose|atop)\b", s[i:]):
+            a, j = _group(s, i, notes)
+            if r"\choose" in a and "{" not in a:  # {n \choose k}: keep the binomial's grouping
+                out.append("(" + _convert(a, notes).strip() + ")")
+                i = j
+            else:
+                i += 1
+        elif c in "{}&":
             i += 1
         else:
             out.append(c)
@@ -294,71 +428,120 @@ def latex_to_unicode(s: str) -> str:
     return "".join(out)
 
 
+def latex_to_unicode(s: str) -> str:
+    """Turn the LaTeX a vision model likes to write into the plain Unicode maths of `Line.text`."""
+    return _convert(s, [])
+
+
 _MATH_DELIMS = re.compile(r"\$\$?|\\\(|\\\)|\\\[|\\\]")
 
 
-def clean_line(raw: str) -> str:
-    """One reply line -> plain Unicode text: drop bullet markers, math delimiters and LaTeX."""
-    t = re.sub(r"^[-*•]\s+", "", raw.strip())  # "- " bullets; never "2)" (that is the student's numbering)
-    t = _MATH_DELIMS.sub("", t)
+def convert_line(raw: str) -> tuple[str, list[str]]:
+    """One reply line -> (plain Unicode text, notes). Notes say what the converter could not handle."""
+    notes: list[str] = []
+    t = _MATH_DELIMS.sub("", raw.strip())
+    # alignment markers from an aligned/align environment ("x &= 1", "&\le 2")
+    t = re.sub(r"&\s*(?=[=<>≤≥≠]|\\(?:le|ge|leq|geq|neq|ne|approx|equiv|lt|gt)\b)", "", t)
     if "\\" in t or "^" in t or "_" in t:
-        t = latex_to_unicode(t)
+        t = _convert(t, notes)
     # a hyphen is a minus, unless it joins two words ("non-zero")
     t = re.sub(r"(?<=([a-zA-Z]{2}))-(?=[a-zA-Z]{2})|-", lambda m: "-" if m.group(1) else "−", t)
     t = re.sub(r"\s+-\s+", " − ", t)
     t = re.sub(r"[ \t]+", " ", t).strip()
-    return unicodedata.normalize("NFC", t)
+    return unicodedata.normalize("NFC", t), sorted(set(notes))
+
+
+def clean_line(raw: str) -> str:
+    """One reply line -> plain Unicode text (math delimiters and LaTeX removed)."""
+    return convert_line(raw)[0]
 
 
 _PREAMBLE = re.compile(
     r"^(here (is|are)|sure|the (handwritten )?(text|maths?|transcription)|transcription:|```)", re.IGNORECASE
 )
+_REFUSAL = re.compile(
+    r"^\W*(i'?m sorry|i am sorry|sorry[,.!]|i cannot|i can'?t|i'?m unable|i am unable|i'?m not able|"
+    r"i am not able|unfortunately|the image (is|appears) (blank|empty|unclear|too blurry))",
+    re.IGNORECASE,
+)
+
+
+def is_refusal(text: str) -> bool:
+    """A reply that declines instead of transcribing ("I'm sorry, but I can't read ...")."""
+    lines = [ln for ln in strip_thinking(text).split("\n") if ln.strip()]
+    return bool(lines) and len(lines) <= 3 and bool(_REFUSAL.match(lines[0].strip()))
+
+
+def strip_thinking(text: str) -> str:
+    """Remove reasoning the model wrote despite the prefill."""
+    text = text.replace("\r\n", "\n")
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+    # A draft, a stray "</think>", then the whole answer again: the answer is what follows the last </think>
+    # (ignoring closing tags with nothing after them).
+    text = re.sub(r"(\s*</think>\s*)+$", "\n", text)
+    if "</think>" in text:
+        head, _, tail = text.rpartition("</think>")
+        text = tail if tail.strip() else head
+    # A think block that is opened and never closed (cut off at the token cap) is reasoning, not lines.
+    if "<think>" in text:
+        text = text.split("<think>", 1)[0]
+    return text
 
 
 def parse_structured(text: str) -> tuple[list[str], list[bool]] | None:
     """A reply in LINES_SCHEMA form -> (lines, unsure). None when the reply is not that JSON."""
+    got = parse_structured_detailed(text)
+    if got is None:
+        return None
+    return [t for t, _, _ in got], [u for _, _, u in got]
+
+
+def parse_structured_detailed(text: str) -> list[tuple[str, list[str], bool]] | None:
     try:
         items = json.loads(text)["lines"]
     except (ValueError, KeyError, TypeError):
         return None
-    lines: list[str] = []
-    unsure: list[bool] = []
+    out: list[tuple[str, list[str], bool]] = []
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
-        for part in parse_reply(str(it.get("text", ""))):
-            lines.append(part)
-            unsure.append(bool(it.get("unsure")))
-    return lines, unsure
+        for t, notes in parse_reply_detailed(str(it.get("text", ""))):
+            out.append((t, notes, bool(it.get("unsure"))))
+    return out
 
 
 def parse_reply(text: str) -> list[str]:
     """The model's reply -> transcribed lines, in order. Removes fences, chatter and math delimiters only."""
-    text = text.replace("\r\n", "\n")
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    # Despite the prefill the model sometimes writes a first draft, closes a think block, then answers again
-    # in full: the answer is what follows the last </think>.
-    if "</think>" in text:
-        head, _, tail = text.rpartition("</think>")
-        text = tail if tail.strip() else head
-    text = text.replace("<think>", "")
+    return [t for t, _ in parse_reply_detailed(text)]
+
+
+def parse_reply_detailed(text: str) -> list[tuple[str, list[str]]]:
+    """Like `parse_reply`, with the converter's notes for each line."""
+    text = strip_thinking(text)
     text = re.sub(r"^```[a-zA-Z]*\s*$", "", text, flags=re.MULTILINE)
     # Display maths split over several lines ($$\n...\n$$) or \\ line breaks: one line each.
     text = text.replace("\\\\", "\n")
-    lines: list[str] = []
+    raws: list[str] = []
     for raw in text.split("\n"):
         if not raw.strip() or re.fullmatch(r"\s*(\$\$|\\\[|\\\]|```)\s*", raw):
             continue
-        if not lines and _PREAMBLE.match(raw.strip()) and raw.strip().endswith(":"):
+        if not raws and _PREAMBLE.match(raw.strip()) and raw.strip().endswith(":"):
             continue  # "Here is the transcription:"
         if re.fullmatch(r"\s*\\(begin|end)\{[a-z*]+\}\s*", raw):
             continue
-        t = clean_line(raw)
+        raws.append(raw.strip())
+    # Bullets ("- ", "* ", "• ") are the model's list markup only when every line has one; otherwise a
+    # leading "- " is the student's minus sign.
+    if len(raws) >= 2 and all(re.match(r"[-*•]\s", r) for r in raws):
+        raws = [r[1:].lstrip() for r in raws]
+    lines: list[tuple[str, list[str]]] = []
+    for raw in raws:
+        t, notes = convert_line(raw)
         if t:
-            lines.append(t)
+            lines.append((t, notes))
     # The model numbered its output "1. ", "2. ", ...: that numbering is ours, not the student's.
-    if len(lines) >= 2 and all(re.match(rf"{k}\.\s", t) for k, t in enumerate(lines, 1)):
-        lines = [re.sub(r"^\d+\.\s+", "", t) for t in lines]
+    if len(lines) >= 2 and all(re.match(rf"{k}\.\s", t) for k, (t, _) in enumerate(lines, 1)):
+        lines = [(re.sub(r"^\d+\.\s+", "", t), n) for t, n in lines]
     return lines
 
 
@@ -373,6 +556,9 @@ _ALLOWED = set(
 )
 _CALL = re.compile(r"(?<![A-Za-z])([A-Za-z])\(([^()]*(?:\([^()]*\)[^()]*)*)\)")
 DOUBT = "[?]"
+STOPPED_EARLY = "the reader stopped early: lines may be missing below"
+LOOP_FLAG = "the reader got stuck repeating itself near here: check nothing is missing below"
+COLOUR_FLAG = "this page has writing in another colour ({}); check this line and the lines below are yours"
 
 
 def unbalanced(text: str) -> str | None:
@@ -436,6 +622,10 @@ def flag_lines(lines: list[str], doubt: list[bool] | None = None) -> list[str | 
     return flags
 
 
+def _add_flag(line: Line, reason: str) -> None:
+    line.flag = "; ".join(x for x in (line.flag, reason) if x)
+
+
 def collapse_loops(lines: list[str], keep: int = 2) -> tuple[list[str], bool]:
     """A small model sometimes repeats one line until the token cap. Keep at most `keep` copies in a row."""
     out: list[str] = []
@@ -446,6 +636,59 @@ def collapse_loops(lines: list[str], keep: int = 2) -> tuple[list[str], bool]:
             continue
         out.append(t)
     return out, looped
+
+
+# ---------------------------------------------------------------- marker ink
+
+# Pillow HSV, all channels 0-255. Ink "strongly coloured" = saturated and not too dark to tell.
+_SAT_MIN, _VAL_MIN = 90, 70
+# A page "has writing in another colour" when coloured ink is at least this share of all ink and covers at
+# least this share of the page (a single green tick does not count). Set from the test set; see the report.
+COLOUR_SHARE_MIN = 0.12
+COLOUR_AREA_MIN = 0.002
+COLOUR_PIXELS_MIN = 60  # at the 400-px analysis width; a tiny or blank image never trips it
+
+
+def coloured_ink(im: Image.Image) -> dict[str, float]:
+    """How much of the ink is strongly coloured, by colour: {"green": share, "purple": share, ...} plus "area"
+    (coloured pixels / all pixels). Black and grey ink, and paper, are not coloured."""
+    small = im.convert("RGB")
+    if small.width > 400:
+        small = small.resize((400, max(1, round(small.height * 400 / small.width))), Image.BILINEAR)
+    hsv = small.convert("HSV")
+    grey = ImageOps.autocontrast(ImageOps.grayscale(small), cutoff=1)
+    counts = {"green": 0, "purple": 0, "red": 0, "blue": 0}
+    dark = 0
+    hb, gb = hsv.tobytes(), grey.tobytes()
+    for k, g in enumerate(gb):
+        h, s, v = hb[3 * k], hb[3 * k + 1], hb[3 * k + 2]
+        if s >= _SAT_MIN and v >= _VAL_MIN:
+            deg = h * 360 / 255
+            if 70 <= deg < 175:
+                counts["green"] += 1
+            elif 175 <= deg < 250:
+                counts["blue"] += 1
+            elif 250 <= deg < 330:
+                counts["purple"] += 1
+            else:
+                counts["red"] += 1
+        elif g < 120:
+            dark += 1
+    total_col = sum(counts.values())
+    ink = total_col + dark
+    out = {k: (n / ink if ink else 0.0) for k, n in counts.items()}
+    out["area"] = total_col / (small.width * small.height)
+    out["pixels"] = total_col
+    return out
+
+
+def colour_note(im: Image.Image) -> str | None:
+    """The colours of a page's substantial coloured ink ("green", "green and purple"), or None."""
+    c = coloured_ink(im)
+    if c["area"] < COLOUR_AREA_MIN or c["pixels"] < COLOUR_PIXELS_MIN:
+        return None
+    names = [k for k in ("green", "purple", "blue", "red") if c[k] >= COLOUR_SHARE_MIN]
+    return " and ".join(names) or None
 
 
 # ---------------------------------------------------------------- the agent
@@ -491,52 +734,75 @@ def read_images(
 
     if not images:
         return _fallback([1], start)
-    texts: list[str] = []
-    unsure: list[bool] = []
-    pages: list[int] = []
-    loop_pages: set[int] = set()
-    failed: list[int] = []
+    failed: set[int] = set()
+    colour: dict[int, str] = {}
     # Work out every call first so only the last one unloads the model (keep_alive 0).
     jobs: list[tuple[int, bytes]] = []
     for p, data in enumerate(images, 1):
         try:
-            im = preprocess(data, width=opt["width"], max_height=opt["max_height"], grey=opt["grey"])
+            rgb = load(data)
+            note = colour_note(rgb)  # before greyscaling, which would hide the colour
+            if note:
+                colour[p] = note
+            im = prepare(rgb, width=opt["width"], max_height=opt["max_height"], grey=opt["grey"])
             for part in split_strips(im, opt["strips"]):
                 jobs.append((p, to_png(part)))
         except Exception:  # not an image, truncated upload, ...
-            failed.append(p)
+            failed.add(p)
+
+    # (text, page, notes, unsure) per line, plus the extra flags each page's lines get
+    rows: list[tuple[str, int, list[str], bool]] = []
+    loop_pages: set[int] = set()
+    stopped_pages: set[int] = set()
     for k, (p, png) in enumerate(jobs):
         if p in failed:
             continue
         try:
             reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured)
         except Exception:  # model server down, timeout, ...
-            failed.append(p)
+            failed.add(p)
             continue
-        parsed = parse_structured(reply.text) if structured else None
-        got, doubt = parsed if parsed is not None else (parse_reply(reply.text), [])
-        kept, looped = collapse_loops(got)
+        if is_refusal(reply.text):
+            failed.add(p)
+            continue
+        got = parse_structured_detailed(reply.text) if structured else None
+        if got is None:
+            got = [(t, n, False) for t, n in parse_reply_detailed(reply.text)]
+        if reply.output_tokens and reply.output_tokens >= opt["num_predict"] and got:
+            got = got[:-1]  # cut off at the token cap: the last line is incomplete
+            stopped_pages.add(p)
+        kept, looped = collapse_loops([t for t, _, _ in got])
         if looped:
             loop_pages.add(p)
-        texts += kept
-        # the model's own doubt, per line (dropped if a loop was collapsed: the positions moved)
-        unsure += doubt if len(doubt) == len(kept) else [False] * len(kept)
-        pages += [p] * len(kept)
+            got = [(t, [], False) for t in kept]  # positions moved; the loop flag covers this page
+        rows += [(t, p, n, u) for t, n, u in got]
+    for p in range(1, len(images) + 1):
+        if p not in failed and not any(r[1] == p for r in rows):
+            failed.add(p)  # the model answered, but with nothing: as good as a failure
 
-    if not texts:
-        return _fallback(sorted(set(failed)) or [1], start)
+    if not rows:
+        return _fallback(sorted(failed) or [1], start)
 
-    flags = flag_lines(texts, unsure)
+    texts = [r[0] for r in rows]
+    flags = flag_lines(texts, [r[3] for r in rows])
     lines: list[Line] = []
-    for t, p, f in zip(texts, pages, flags):
+    for (t, p, notes, _), f in zip(rows, flags):
         unreadable = t.strip() in (DOUBT, "[unreadable]", "[illegible]")
-        lines.append(Line(n=0, text=t, flag=f, page=p, unreadable=unreadable))
-    for p in sorted(loop_pages):
-        last = max(i for i, ln in enumerate(lines) if ln.page == p)
-        lines[last].flag = "; ".join(x for x in (lines[last].flag, "the reader got stuck repeating itself near "
-                                                 "here: check nothing is missing below") if x)
+        ln = Line(n=0, text=t, flag=f, page=p, unreadable=unreadable)
+        for note in notes:
+            _add_flag(ln, "the reader wrote something we could not convert" if note != INCOMPLETE
+                      else "the reader's line is incomplete")
+        lines.append(ln)
+    for p in sorted(loop_pages | stopped_pages):
+        last = max((i for i, ln in enumerate(lines) if ln.page == p), default=None)
+        if last is not None:
+            _add_flag(lines[last], LOOP_FLAG if p in loop_pages else STOPPED_EARLY)
+    for p, note in sorted(colour.items()):
+        first = next((ln for ln in lines if ln.page == p), None)
+        if first is not None:
+            _add_flag(first, COLOUR_FLAG.format(note))
     source = "model"
-    for p in sorted(set(failed)):  # keep what was read; one flagged empty line stands in for each failed page
+    for p in sorted(failed):  # keep what was read; one flagged empty line stands in for each failed page
         at = next((i for i, ln in enumerate(lines) if (ln.page or 0) > p), len(lines))
         lines.insert(at, Line(n=0, text="", flag=FALLBACK_FLAG, page=p, unreadable=True))
         source = "fallback"
