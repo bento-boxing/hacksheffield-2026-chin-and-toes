@@ -439,6 +439,37 @@ def _log(trace: list | None, event: str, **kw) -> None:
         trace.append({"event": event, **kw})
 
 
+# ------------------------------------------------------------------ 4b. types, in code
+
+_ROUNDING = re.compile(r"[⌈⌉⌊⌋]|\bceil|\bfloor", re.I)
+
+
+def wants_reals(context: str, texts: list[str]) -> bool:
+    """A proof with no ceiling/floor is about real (rational) arithmetic: ½(3k²−k) is not floor division."""
+    return not _ROUNDING.search(context + " " + " ".join(texts))
+
+
+def realify_binders(binders: str) -> str:
+    """(T : ℕ → ℕ) -> (T : ℕ → ℝ). The model often picks ℕ, which makes ½ and − truncate."""
+    return re.sub(r"\(([\w\s]+?) : ℕ → ℕ\)", r"(\1 : ℕ → ℝ)", binders)
+
+
+def realify(stmt: str, functions: list[str]) -> str:
+    """Give each conjunct with no real anchor a real left side: `(a : ℝ) = b`, so literals and variables are
+    cast at the leaves. Conjuncts mentioning a (now real-valued) function, ℝ, or starting with ∀ are kept."""
+    parts = _split_top(stmt, "∧")
+    out = []
+    for p in parts:
+        has_fn = any(re.search(rf"\b{re.escape(f)}\b", p) for f in functions)
+        spans = _relation_spans(p)
+        if "ℝ" in p or has_fn or p.startswith("∀") or not spans:
+            out.append(p)
+            continue
+        i = spans[0][0]
+        out.append(f"({p[:i].strip()} : ℝ) {p[i:].strip()}")
+    return " ∧ ".join(out)
+
+
 # ------------------------------------------------------------------ 5/6. guard + compile check
 
 
@@ -556,7 +587,15 @@ def _assemble(lines, expanded, kinds, binders, goal, leans, claim, attempts) -> 
     )
 
 
-def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace):
+def _types(real: bool, binders: str, goal: str | None, leans: dict[int, str]):
+    if not real:
+        return binders, goal, leans
+    binders = realify_binders(binders)
+    funcs = function_names(binders)
+    return binders, (realify(goal, funcs) if goal else goal), {n: realify(s, funcs) for n, s in leans.items()}
+
+
+def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real=False):
     """Compile-check, then repair failures with at most MAX_MODEL_CALLS - calls more model calls.
 
     Returns (binders, goal, leans, calls). Statements that still fail are dropped (lean None / goal None).
@@ -599,6 +638,7 @@ def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace):
                 goal = nl
             elif str(n) in failing and n in leans:
                 leans[n] = nl
+        binders, goal, leans = _types(real, binders, goal, leans)
     # Out of calls: drop what still fails.
     if b_err:
         return binders, None, {}, calls
@@ -673,7 +713,9 @@ def formalise(
     goal = _clean_lean(reply.get("goal"))
 
     texts = dict(to_send)
-    binders, goal, leans, calls = _repair_loop(binders, goal, leans, texts, context, claim, calls, trace)
+    real = wants_reals(context, [l.text for l in lines])
+    binders, goal, leans = _types(real, binders, goal, leans)
+    binders, goal, leans, calls = _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real)
     if not binders or (not leans and not goal):
         spec = fallback_spec(lines, kinds, expanded, claim, attempts=calls)
     else:
@@ -706,6 +748,8 @@ def _reformalise(lines, expanded, context, claim, only_steps, previous: ProofSpe
             lean = _clean_lean(st.get("lean"))
             if lean and st.get("kind") != "note":
                 new[st["n"]] = lean
+    if new and wants_reals(context, [l.text for l in lines]):
+        new = {n: realify(s, function_names(previous.binders)) for n, s in new.items()}
     if new:
         _, errs = compile_check(previous.binders, {str(n): s for n, s in new.items()}, trace)
         new = {n: s for n, s in new.items() if str(n) not in errs}

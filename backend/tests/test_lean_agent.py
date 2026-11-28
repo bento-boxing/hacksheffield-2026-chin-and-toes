@@ -200,7 +200,7 @@ def test_formalise_repair_succeeds(monkeypatch):
     monkeypatch.setattr(llm, "chat", fake)
     monkeypatch.setattr(lean_agent, "compile_check", fake_compiler(["BAD"]))
     spec = formalise(lines, ctx, claim)
-    assert spec.attempts == 2 and spec.steps[5].lean == "2 * (2 ^ k - 1) + 1 = 2 * 2 ^ k - 1"
+    assert spec.attempts == 2 and spec.steps[5].lean == "(2 * (2 ^ k - 1) + 1 : ℝ) = 2 * 2 ^ k - 1"
 
 
 def test_fallback_when_model_unreachable_or_unusable(monkeypatch):
@@ -254,6 +254,29 @@ def test_guard_rejection_goes_to_repair(monkeypatch):
     b_err, errs = lean_agent.compile_check("(n : ℕ)", {"1": "n = n := by simp", "2": "n = n"})
     assert b_err is None and errs["1"].startswith("guard:") and "2" not in errs
     assert "by simp" not in runs[0] and "example (n : ℕ) : n = n := sorry" in runs[0]
+
+
+def test_types_pass_makes_polynomial_proofs_real():
+    f = ["T"]
+    assert lean_agent.realify_binders("(T : ℕ → ℕ) (hT1 : T 1 = 1) (k : ℕ)") == "(T : ℕ → ℝ) (hT1 : T 1 = 1) (k : ℕ)"
+    assert lean_agent.realify("(3 * k ^ 2 - k) / 2 + 1 = (3 * k ^ 2 + 2) / 2", f) == \
+        "((3 * k ^ 2 - k) / 2 + 1 : ℝ) = (3 * k ^ 2 + 2) / 2"
+    assert lean_agent.realify("T 1 = 1 ∧ 1 ≥ (3 - 1) / 2", f) == "T 1 = 1 ∧ (1 : ℝ) ≥ (3 - 1) / 2"
+    assert lean_agent.realify("(2 : ℝ) ^ 1 - 1 = 1", f) == "(2 : ℝ) ^ 1 - 1 = 1"
+    assert lean_agent.wants_reals("T(1) = 1, T(n) = T(n−1) + n", ["= ½(k+1)"])
+    assert not lean_agent.wants_reals("T(1) = 1, T(n) = T(⌈n/3⌉) + 1", [])
+
+
+def test_recorded_reply_sgt_w3_q2(monkeypatch):
+    """The real qwen3:8b reply for fc2_sgt_w3_q2 (recorded), through the whole pipeline with Lean faked."""
+    rec = json.loads((RECORDED / "fc2_sgt_w3_q2.json").read_text(encoding="utf-8"))
+    lines, ctx, claim = load("fc2_sgt_w3_q2")
+    monkeypatch.setattr(llm, "chat", FakeModel([rec["reply"]]))
+    monkeypatch.setattr(lean_agent, "compile_check", fake_compiler([]))
+    spec = formalise(lines, ctx, claim)
+    assert spec.binders.startswith("(T : ℕ → ℝ)")  # the model wrote ℕ → ℕ; the type pass fixed it
+    assert spec.steps[6].lean == "((3 * k ^ 2 - k) / 2 + 3 * k + 1 : ℝ) = (3 * k ^ 2 - k + 6 * k + 2) / 2"
+    assert [s.kind for s in spec.steps] == ["claim"] * 3 + ["assumption"] + ["claim"] * 7 + ["note"] * 2
 
 
 # ------------------------------------------------------------------ Lean and model
