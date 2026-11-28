@@ -30,9 +30,9 @@
   ],
   "remoteEnv": {
     // Fine-grained GitHub token for this repository only, taken from the host's environment (never a file
-    // in the project). Export MARGIN_GH_TOKEN on the host (e.g. in ~/.bashrc) and start VS Code
+    // in the project). Export HACKSHEFFIELD_GH_TOKEN on the host (e.g. in ~/.bashrc) and start VS Code
     // from a terminal, so the variable is in its environment.
-    "GH_TOKEN": "${localEnv:MARGIN_GH_TOKEN}",
+    "GH_TOKEN": "${localEnv:HACKSHEFFIELD_GH_TOKEN}",
     // Lean's tools (elan, lake, lean) on the PATH
     "PATH": "${containerEnv:PATH}:/home/vscode/.elan/bin",
     // Ollama runs in its own container on the host, published only on Docker's internal bridge address

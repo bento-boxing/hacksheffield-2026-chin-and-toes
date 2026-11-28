@@ -1,0 +1,88 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2.",
+      "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 2,
+      "student_line": "2 log₂ 2 = 2, so T(2) ≤ 2 log₂ 2.",
+      "readback": "T(2) ≤ 2 log₂ 2",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 3,
+      "student_line": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n. Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+      "readback": "Given n ≥ 2 and the induction hypothesis (T(k) ≤ 2 log₂ k for 2 ≤ k ≤ n): T(n+1) = T(⌈(n+1)/3⌉) + 1",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 4,
+      "student_line": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+      "readback": "For n ≥ 2: ⌈(n+1)/3⌉ ≤ n",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 5,
+      "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+      "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+      "status": "missing_condition",
+      "reason": "The induction hypothesis only covers 2 ≤ k ≤ n, but k = ⌈(n+1)/3⌉ is 1 when n = 2.",
+      "counterexample": "n = 2: k = 1, and T(1) = 1 > 0 = 2 log₂ 1",
+      "passes_with": "n >= 3",
+      "hints": [
+        "Check the range of k for which you are allowed to use the induction hypothesis.",
+        "The hypothesis needs k ≥ 2. What is k = ⌈(n+1)/3⌉ when n = 2?",
+        "When n = 2 you get k = 1, which the hypothesis does not cover. Prove n = 3 as a second base case, then do the inductive step for n ≥ 3."
+      ]
+    },
+    {
+      "step": 6,
+      "student_line": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+      "readback": "⌈(n+1)/3⌉ ≤ (n+3)/3, so T(n+1) = T(k) + 1 ≤ 2 log₂ k + 1 ≤ 2 log₂((n+3)/3) + 1",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 7,
+      "student_line": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+      "readback": "For n ≥ 2: √2 (n+3) ≤ 3(n+1), hence 2 log₂((n+3)/3) + 1 ≤ 2 log₂(n+1)",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    },
+    {
+      "step": 8,
+      "student_line": "So T(n+1) ≤ 2 log₂(n+1), which completes the induction.",
+      "readback": "T(n+1) ≤ 2 log₂(n+1)",
+      "status": "verified",
+      "reason": null,
+      "counterexample": null,
+      "passes_with": null,
+      "hints": []
+    }
+  ]
+}

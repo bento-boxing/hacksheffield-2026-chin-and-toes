@@ -10,15 +10,15 @@ if ! command -v elan >/dev/null 2>&1; then
     | sh -s -- -y --no-modify-path --default-toolchain none
 fi
 
-# Frontend dependencies
-if [ -f pnpm-lock.yaml ]; then
-  pnpm install --frozen-lockfile
+# Frontend dependencies (frontend/)
+if [ -f frontend/pnpm-lock.yaml ]; then
+  (cd frontend && pnpm install --frozen-lockfile)
 fi
 
-# Backend dependencies, in a project-local venv
-if [ -f requirements.txt ]; then
-  python3 -m venv .venv
-  .venv/bin/pip install -r requirements.txt
+# Backend dependencies, in a venv inside backend/
+if [ -f backend/requirements.txt ]; then
+  python3 -m venv backend/.venv
+  backend/.venv/bin/pip install -r backend/requirements.txt
 fi
 
 # Lean project in lean/: installs the Lean version it pins, then mathlib's prebuilt files (several GB the first time).

@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# margin
+node_modules/
+backend/.venv/
+lean/.lake/
+# temporary files the backend writes while checking (removed after each check)
+lean/check_*.lean
+# frontend/.env holds only the VITE_USE_MOCKS flag, no secrets, so it is committed
+!frontend/.env
+# pnpm keeps its package store here inside the dev container
+.pnpm-store/
