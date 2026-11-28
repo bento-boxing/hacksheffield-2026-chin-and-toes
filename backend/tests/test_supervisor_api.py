@@ -305,12 +305,21 @@ def test_checker_retried_once_then_fails_clearly(parts):
 
 
 def test_real_stubs_fail_cleanly(client):
-    """Today's real agent modules raise NotImplementedError. The session must end clean, not crash."""
+    """Agent modules that are not built (they raise NotImplementedError): the session must end clean, not crash.
+
+    The real modules are built now, so the unbuilt state is simulated on top of the real registry."""
+    import dataclasses
+
     import main
 
     from fastapi.testclient import TestClient
 
-    sup = Supervisor(Agents.real(), heartbeat=0.05)
+    def unbuilt(*args, **kwargs):
+        raise NotImplementedError("not built yet")
+
+    agents = dataclasses.replace(Agents.real(), read_images=unbuilt, formalise=unbuilt, validate_spec=unbuilt,
+                                 check_proof=unbuilt, golden=lambda *a, **k: None)
+    sup = Supervisor(agents, heartbeat=0.05)
     c = TestClient(main.create_app(supervisor=sup))
     sid = c.post("/sessions", json={"lines": LINES}).json()["session_id"]
     c.post(f"/sessions/{sid}/lines", json={"lines": [{"text": t} for t in LINES]})
