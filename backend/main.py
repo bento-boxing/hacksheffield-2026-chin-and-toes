@@ -104,8 +104,9 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
 
     @app.get("/health")
     def health():
-        return {"ok": True, "model_url": MODEL_URL, "lean_warm": sup.lean_warm,
-                "warm_up_seconds": sup.warm_up_seconds, "golden": config.GOLDEN, "hints_mode": config.HINTS_MODE}
+        return {"ok": True, "model_url": MODEL_URL, "lean": sup.lean_status, "lean_warm": sup.lean_warm,
+                "warm_up_seconds": sup.warm_up_seconds, "lean_error": sup.lean_error, "golden": config.GOLDEN,
+                "hints_mode": config.HINTS_MODE}
 
     # ------------------------------------------------------------ sessions
 

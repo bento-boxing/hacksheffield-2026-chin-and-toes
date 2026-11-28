@@ -101,6 +101,17 @@ def record(sid: str, entry: dict) -> dict:
     return entry
 
 
+def record_system(entry: dict) -> None:
+    """A machine-level event (e.g. the Lean warm-up failed) for the JSONL file. Not shown in any session."""
+    try:
+        path = Path(config.DATA_DIR) / "runlog.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with store.lock("runlog.jsonl"), open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"session_id": None, "at": store.now_iso(), **entry}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def totals(entries: list[dict]) -> dict:
     out: dict[str, dict] = {}
     for e in entries:
@@ -134,6 +145,7 @@ class EventBus:
         self._events: dict[str, list[dict]] = {}
         self._seq: dict[str, int] = {}
         self._run_start: dict[str, int] = {}
+        self._windows: dict[str, int] = {}  # sid -> how many windows (runs or actions) have been opened
         self._lock = threading.Lock()
         self._keep = keep
 
@@ -148,6 +160,7 @@ class EventBus:
         with self._lock:
             self._events[sid] = []
             self._run_start[sid] = (self._seq[sid] + 1) if sid in self._seq else 0
+            self._windows[sid] = self._windows.get(sid, 0) + 1
 
     def emit(self, sid: str, state: str, agent: str, phase: str, message: str, seconds: float = 0.0) -> dict:
         with self._lock:
@@ -158,6 +171,19 @@ class EventBus:
             if len(evs) > self._keep:
                 del evs[: len(evs) - self._keep]
             return ev
+
+    def window(self, sid: str) -> int:
+        """A token for the current window, for `emit_in_window` (a counter: two windows never share one)."""
+        with self._lock:
+            return self._windows.get(sid, 0)
+
+    def emit_in_window(self, sid: str, window: int, *args, **kw) -> dict | None:
+        """Emit only if the window `window` is still the current one (so an action that ends after a new run
+        started can never put its `finished` into that run's stream)."""
+        with self._lock:
+            if self._windows.get(sid, 0) != window:
+                return None
+        return self.emit(sid, *args, **kw)
 
     def since(self, sid: str, after: int = 0) -> list[dict]:
         """This run's events with seq > after."""

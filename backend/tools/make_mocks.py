@@ -35,6 +35,10 @@ DEMO = json.loads((BACKEND / "fixtures/transcriptions/demo_q1iii_tidy.json").rea
 FLAG = "This says T(n), but the lines around it use T(n+1). Please check what you wrote."
 TA_NOTE = "k = 1 only happens for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof."
 DISPUTE = "k = 1 only happens when n = 2, and I checked T(3) separately."
+FIXED_PROOF = BACKEND / "fixtures/transcriptions/demo_q1iii_fixed.json"
+FIXED_GOLDEN = BACKEND / "fixtures/proofs/demo_q1iii_fixed.json"
+TYPO_LINES = list(DEMO["lines"])
+TYPO_LINES[4] = TYPO_LINES[4].rstrip(".")  # one character off the golden store: as a slip on stage would be
 
 
 def free_port() -> int:
@@ -164,6 +168,16 @@ def run(base: str, hints_mode: str) -> Story:
     other = st.got["check"]["session_id"]
     st.got["dispute"] = st.timed("dispute", lambda: ok(c.post(f"/sessions/{other}/steps/5/dispute",
                                                               json={"message": DISPUTE})))
+    for k in (1, 2, 3):
+        ok(c.post(f"/sessions/{other}/steps/6/hint"))
+    st.got["stuck_resting"] = st.timed("stuck on line 6 (rests on 5)",
+                                       lambda: ok(c.post(f"/sessions/{other}/steps/6/stuck")))
+    if FIXED_GOLDEN.exists():
+        fx = json.loads(FIXED_PROOF.read_text(encoding="utf-8"))
+        fsid = ok(c.post("/sessions", json={"lines": fx["lines"], "context": fx["context"],
+                                            "claim": fx["claim"]}))["session_id"]
+        res, _ = st.check_run(fsid, fx["lines"])
+        st.got["fixed"] = res["done"]
     st.got["patterns"] = st.timed("patterns", lambda: ok(c.get("/students/local/patterns")))
     st.got["health"] = ok(c.get("/health"))
     st.got["sid"] = sid
@@ -240,6 +254,11 @@ def write(st: Story) -> None:
     put("get_session_resumed.json", as_photo(g["resumed"]))
     put("get_session_log.json", g["log"])
     put("get_student_patterns.json", g["patterns"])
+    put("post_stuck_resting.json", as_photo(g["stuck_resting"]))
+    if "fixed" in g:
+        put("get_session_fixed.json", g["fixed"])
+    if "no_model" in g:
+        put("get_session_no_model.json", g["no_model"])
     (MOCKS / "week3_proof.json").write_text(json.dumps(g["check"], ensure_ascii=False, indent=2) + "\n",
                                             encoding="utf-8")
     head = [f"# Server-sent events from GET /sessions/{g['sid']}/events right after POST /lines (one run), as the",
@@ -262,6 +281,16 @@ def main() -> None:
     t0 = time.perf_counter()
     with Server(port, env, data / "server.log"):
         st = run(f"http://127.0.0.1:{port}", args.hints)
+    # A second server whose model address refuses connections, and the demo with one slip: what the student sees
+    # when the proof is not in the golden store and no model is there to translate it.
+    env2 = {**env, "MARGIN_DATA_DIR": str(data / "no-model"), "MODEL_URL": "http://127.0.0.1:9", "MARGIN_LLM_CACHE": ""}
+    with Server(port, env2, data / "server-no-model.log"):
+        st2 = Story(f"http://127.0.0.1:{port}")
+        sid = st2.ok(st2.c.post("/sessions", json={"lines": TYPO_LINES, "context": DEMO["context"],
+                                                    "claim": DEMO["claim"]}))["session_id"]
+        res, _ = st2.check_run(sid, TYPO_LINES)
+        st.got["no_model"] = res["done"]
+        st.times.append(("no model, not golden: confirm -> failed", st2.times[-1][1]))
     total = round(time.perf_counter() - t0, 1)
     print("stages (wall-clock seconds):")
     for stage, sec in st.times:

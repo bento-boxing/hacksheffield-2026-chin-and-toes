@@ -79,6 +79,53 @@ def accepts(fn: Callable, name: str) -> bool:
     return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 AUTO_ESCALATE = ("not_justified", "translation_failed")
 TRIGGERS = set(get_args(EscalationTrigger))
+# Lines that stay not_justified/translation_failed each get a TA offer only up to this many; above it the session
+# gets one message instead (a proof that mostly failed to translate is our problem, not a list of questions).
+MAX_LINE_OFFERS = 2
+MODEL_PROBE_SECONDS = 3.0  # a quick reachability check before a long model call (an unroutable address takes minutes)
+MODEL_PROBE_CACHE_SECONDS = 15.0
+_probe = {"at": 0.0, "up": False}
+_probe_lock = threading.Lock()
+
+
+def model_reachable() -> bool:
+    """Is the model server answering? A cheap GET with a short timeout, cached for a few seconds, so an unroutable
+    or stopped server costs 3 s instead of the 2 minutes a full model call takes to fail."""
+    with _probe_lock:
+        if time.monotonic() - _probe["at"] < MODEL_PROBE_CACHE_SECONDS:
+            return _probe["up"]
+    up = False
+    if config.MODEL_URL:
+        try:
+            import httpx
+
+            up = httpx.get(f"{config.MODEL_URL}/api/tags", timeout=MODEL_PROBE_SECONDS).status_code == 200
+        except Exception:  # noqa: BLE001 - any failure means "not reachable"
+            up = False
+    with _probe_lock:
+        _probe.update(at=time.monotonic(), up=up)
+    return up
+
+
+def warm_lean() -> float:
+    """Warm Lean up: the checker's warm_up(), and the run must be clean, or this raises (so /health says
+    `failed`, not `ready`, for a broken or missing Lean folder)."""
+    from . import checker
+    from .lean_runner import HEADER, run_lean
+
+    seconds = float(checker.warm_up())
+    run = run_lean(HEADER + "example : (1 : ℕ) + 1 = 2 := by norm_num\n", timeout=300)
+    if not run.clean:
+        detail = (run.errors[0].text if run.errors else run.raw or f"exit code {run.exit_code}")[:300]
+        raise RuntimeError(f"Lean is not working: {'timed out' if run.timed_out else detail}")
+    return seconds + run.seconds
+
+
+def strip_markers(text: str | None) -> str | None:
+    """Drop the checker's internal marker lines (e.g. "MARGIN:none") from a Lean message, keep the goal text."""
+    if text is None:
+        return None
+    return "\n".join(ln for ln in text.splitlines() if not ln.strip().startswith("MARGIN:")).strip() or None
 
 # Student-facing messages. Never an exception text.
 MSG = {
@@ -91,6 +138,12 @@ MSG = {
     "not_confirmed": "Please confirm your lines before we check them.",
     "rechecking": "This proof is being checked again. Please wait for the new result.",
     "unread_flag": "We could not read this image. Please type your lines.",
+    "reader_unavailable": "The handwriting reader is not available right now. Please type your lines below.",
+    "model_unavailable": "We could not check this proof: the model that turns your lines into Lean is not "
+                         "available right now. Your lines are saved: press Check to try again.",
+    "untranslatable": "We could not turn your lines into something we can check. That is our limitation, not a "
+                      "mistake of yours. Your lines are saved: you can write a line more plainly and press Check "
+                      "again.",
     "unread_flag_time": "We could not read this image in time. Please type your lines.",
 }
 PROGRESS = {
@@ -203,7 +256,8 @@ class Agents:
     ta_view: Callable  # escalation.ta_view(proof, step) -> TAView
     apply_override: Callable  # escalation.apply_override(proof, step, note) -> CheckResult
     golden: Callable = golden_lookup  # supervisor's own safety net: lines -> ProofSpec | None
-    warm_up: Callable | None = None  # checker.warm_up() -> seconds: one trivial Lean run so the first check is warm
+    warm_up: Callable | None = None  # -> seconds; raises if Lean does not work (see warm_lean)
+    model_up: Callable = model_reachable  # quick check before a long model call; tests pass a fake
 
     @classmethod
     def real(cls) -> "Agents":
@@ -223,7 +277,7 @@ class Agents:
             handoff=escalation.handoff,
             ta_view=escalation.ta_view,
             apply_override=escalation.apply_override,
-            warm_up=checker.warm_up,
+            warm_up=warm_lean,
         )
 
 
@@ -341,6 +395,10 @@ def plan(o: Observation) -> Decision:
     if o.spec_source == "fallback" and not o.golden_tried:
         return Decision("golden", "the Lean agent gave its fallback (model unusable): try the stored formalisation",
                         "lean")
+    if o.spec_source == "fallback":
+        # nothing was translated and no stored formalisation matches: a retry cannot help, and a check would only
+        # mark every line translation_failed
+        return Decision("fail", "the Lean agent translated nothing (fallback) and no stored formalisation matches")
     if (o.untranslated or o.binders_bad) and not o.reformalised:
         # keep one action and the check's time for the check itself
         if (o.actions_used + 2 <= o.actions_max
@@ -467,7 +525,9 @@ class Supervisor:
         self._active: dict[str, Future] = {}
         self._active_lock = threading.Lock()
         self._acting: dict[str, int] = {}  # sid -> student/TA agent calls in progress (a model hint can take minutes)
-        self.lean_warm: bool | None = None  # None: no warm-up was asked for; False: running; True: done
+        self.lean_warm: bool | None = None  # None: no warm-up was asked for; False: warming or failed; True: ready
+        self.lean_status: str = "off"  # "off" | "warming" | "ready" | "failed"
+        self.lean_error: str | None = None
         self.warm_up_seconds: float | None = None
 
     # ------------------------------------------------------------ runs
@@ -500,8 +560,9 @@ class Supervisor:
         with self._active_lock:
             first = self._acting.get(sid, 0) == 0
             self._acting[sid] = self._acting.get(sid, 0) + 1
-        if first:
-            self.events.new_run(sid)
+            if first:
+                self.events.new_run(sid)
+            window = self.events.window(sid)
         try:
             yield
         finally:
@@ -509,20 +570,27 @@ class Supervisor:
                 self._acting[sid] -= 1
                 last = self._acting[sid] == 0
             if last:
-                self.events.emit(sid, state, "supervisor", "finished", "Done.")
+                # only into the window it opened: never into a run that started meanwhile
+                self.events.emit_in_window(sid, window, state, "supervisor", "finished", "Done.")
 
     def warm(self) -> None:
         """Warm Lean up in the background (server start), so the first check does not pay about 25 s."""
         if self.agents.warm_up is None:
             return
-        self.lean_warm = False
+        self.lean_warm, self.lean_status, self.lean_error = False, "warming", None
+        start = time.monotonic()
 
         def go() -> None:
             try:
-                self.warm_up_seconds = round(float(self.agents.warm_up()), 1)
-                self.lean_warm = True
-            except Exception:  # noqa: BLE001 - a failed warm-up only means the first check is slower
-                self.lean_warm = False
+                self.agents.warm_up()
+                self.warm_up_seconds = round(time.monotonic() - start, 1)
+                self.lean_warm, self.lean_status = True, "ready"
+            except Exception as e:  # noqa: BLE001 - reported in /health and logged; checks will fail clearly
+                self.warm_up_seconds = round(time.monotonic() - start, 1)
+                self.lean_warm, self.lean_status = False, "failed"
+                self.lean_error = f"{type(e).__name__}"
+                runlog.record_system({"event": "lean_warm_up_failed", "seconds": self.warm_up_seconds,
+                                      "error": f"{type(e).__name__}: {e}"[:500]})
 
         threading.Thread(target=go, name="lean-warm-up", daemon=True).start()
 
@@ -636,6 +704,8 @@ class Supervisor:
                 x.state, x.message, x.transcription_source = "awaiting_confirmation", MSG["read_failed"], "fallback"
             elif d.name == "formalise":
                 x.formalise_failed = True
+                if f.kind == "unavailable":
+                    x.message = MSG["model_unavailable"]
             elif d.name == "golden":
                 x.golden_tried = True
                 if x.spec is None:
@@ -700,7 +770,21 @@ class Supervisor:
         self.events.emit(sid, state, agent, "end", FINISHED.get(label, "Finished."), elapsed)
         return CallResult(value, elapsed, stats)
 
+    def _model_up(self) -> bool:
+        try:
+            return bool(self.agents.model_up())
+        except Exception:  # noqa: BLE001
+            return False
+
     def _do_read(self, s: Session, remaining: float) -> dict:
+        if not self._model_up():
+            def typed(x: Session) -> None:
+                x.lines = [Line(n=1, text="", flag=MSG["unread_flag"])]
+                x.state, x.message, x.transcription_source = ("awaiting_confirmation", MSG["reader_unavailable"],
+                                                              "fallback")
+            store.mutate(s.id, typed)
+            return dict(action="read_images (not called)", source="fallback", outcome="fallback",
+                        message="the model server is not reachable: the student types the lines")
         images = store.load_images(s.id, s.image_count)
         r = self.call(s.id, "vision", "read_images", self.agents.read_images, images, timeout=remaining,
                       state=s.state, progress=PROGRESS["read"], expect=Transcription)
@@ -758,8 +842,6 @@ class Supervisor:
         events = [e.get("event") for e in trace if isinstance(e, dict)]
         lean_runs = events.count("lean_run")
         notes = []
-        if "golden_hit" in events:
-            notes.append("golden hit")
         if events.count("model_call"):
             notes.append(f"{events.count('model_call')} model call(s)")
         if events.count("model_error"):
@@ -785,10 +867,30 @@ class Supervisor:
                       expect=ProofSpec, **kw)
         return r, trace
 
+    def _needs_model(self, s: Session) -> bool:
+        """False when the Lean agent will answer from the golden store (MARGIN_GOLDEN and the lines match)."""
+        try:
+            return not (config.GOLDEN and self.agents.golden(s.lines) is not None)
+        except Exception:  # noqa: BLE001
+            return True
+
+    @staticmethod
+    def _fallback_message(trace: list) -> str:
+        """Why the Lean agent gave its fallback: the model was not reachable, or it answered and nothing usable came
+        back. Read from its trace."""
+        events = [e.get("event") for e in trace if isinstance(e, dict)]
+        if "model_error" in events and "model_call" not in events:
+            return MSG["model_unavailable"]
+        return MSG["untranslatable"]
+
     def _do_formalise(self, s: Session, remaining: float) -> dict:
+        if self._needs_model(s) and not self._model_up():
+            store.mutate(s.id, lambda x: setattr(x, "message", MSG["model_unavailable"]))
+            raise AgentFailed("unavailable", ConnectionError("the model server is not reachable"))
         r, trace = self._formalise_call(s, remaining, PROGRESS["formalise"])
         spec = self._valid_spec(r.value, s, r)
-        problems = self._store_spec(s, spec)
+        problems = self._store_spec(s, spec, message=self._fallback_message(trace) if spec.source == "fallback"
+                                    else "")
         lean_runs, notes, raw = self._trace_summary(trace)
         if spec.source == "golden":  # MARGIN_GOLDEN: the Lean agent answered from the stored formalisation
             message = "golden hit: the stored formalisation of these lines was used, no model call; "
@@ -802,6 +904,10 @@ class Supervisor:
     def _do_reformalise(self, s: Session, remaining: float) -> dict:
         o = observe(s)
         only = None if o.binders_bad else o.untranslated
+        if not self._model_up():
+            store.mutate(s.id, lambda x: setattr(x, "reformalised", True))
+            return dict(action=f"formalise(only_steps={only}) (not called)", source=None, outcome="skipped",
+                        message="the model server is not reachable: no retry; those lines stay translation_failed")
         r, trace = self._formalise_call(s, remaining, PROGRESS["reformalise"], only_steps=only, previous=s.spec)
         spec = self._valid_spec(r.value, s, r)
         problems = self._store_spec(s, spec, reformalised=True)
@@ -899,13 +1005,24 @@ class Supervisor:
             if trig and self._open_escalation_for(s, st.step) is None:
                 offered.append((st.step, trig))
 
+        too_many = len(offered) > MAX_LINE_OFFERS
+        lines_text = _lines_phrase([n for n, _ in offered])
+
         def apply(x: Session) -> None:
-            for n, trig in offered:
-                x.escalations.append(EscalationRecord(id=store.new_id("e"), session_id=x.id, step=n, trigger=trig,
-                                                      run=x.run))
+            if too_many:
+                x.message = (f"We could not check {lines_text}. That is usually our limitation, not your mistake. "
+                             "You can ask your TA about any line with “I think this line is right”.")
+            else:
+                for n, trig in offered:
+                    x.escalations.append(EscalationRecord(id=store.new_id("e"), session_id=x.id, step=n,
+                                                          trigger=trig, run=x.run))
             x.offers_checked = True
 
         store.mutate(s.id, apply)
+        if too_many:
+            return dict(action="should_escalate(each not_justified/translation_failed step)", source="code",
+                        outcome="ok", message=f"{len(offered)} lines need a TA (more than {MAX_LINE_OFFERS}): one "
+                                              "message instead of one offer per line")
         if offered:
             self.events.emit(s.id, s.state, "escalation", "end",
                              f"Your TA can look at line(s) {', '.join(str(n) for n, _ in offered)} for you.")
@@ -972,7 +1089,7 @@ class Supervisor:
         Holds the session's action lock, so it never interleaves with a hint, an escalation step or an override."""
         with store.lock(f"actions:{sid}"):
             s = self.load(sid)
-            if s.state in store.RUNNING_STATES or self.is_running(sid):
+            if s.state in store.RUNNING_STATES or self.is_active(sid):  # a run, or a hint/draft being written
                 raise ApiError(409, "Please wait: we are still working on this proof.")
             if not lines:
                 raise ApiError(400, "Please give at least one line.")
@@ -1068,10 +1185,15 @@ class Supervisor:
                 trace: list = []
                 if accepts(self.agents.make_hints, "profile_includes_this_step"):
                     kw["profile_includes_this_step"] = included
-                if accepts(self.agents.make_hints, "trace"):
-                    kw["trace"] = trace
                 entry.update(agent="tutor", action=f"make_hints(step {n})",
                              why="first hint request on this line: write the ladder")
+                if accepts(self.agents.make_hints, "trace"):
+                    kw["trace"] = trace
+                if (config.HINTS_MODE != "template" and accepts(self.agents.make_hints, "mode")
+                        and not self._model_up()):
+                    kw["mode"] = "template"  # an unreachable model would take minutes to fail
+                    entry["why"] = "first hint request on this line: model not reachable, template ladder"
+
                 try:
                     with self.acting(sid, s.state):
                         r = self.call(sid, "tutor", "make_hints", self.agents.make_hints, st, result, profile,
@@ -1103,6 +1225,11 @@ class Supervisor:
                     step = x.step(n)
                     if step is None or len(step.hints) != shown:
                         raise ApiError(409, MSG["rechecking"])
+                    # the line may have changed while the ladder was written (a TA override): hints only for the
+                    # line as it was when the student asked
+                    if (not hintable(step) or step.status != st.status or step.reason != st.reason
+                            or step.depends_on != st.depends_on):
+                        raise ApiError(409, "This line has changed: there are no hints for it now.")
                     x.ladders[n] = ladder
                     step.hints.append(ladder.hints[shown])
 
@@ -1133,9 +1260,20 @@ class Supervisor:
             self._require_done(s)
             st = self._require_step(s, n)
             run = s.run
+            name = "dispute" if disputed else "stuck"
+            if not disputed and st.status == "verified" and st.depends_on:
+                # the line itself is valid; the problem is the line it rests on, which has its own hints and offer
+                rests = _lines_phrase(st.depends_on)
+                s.notice = (f"Line {n} is a valid step, but it rests on {rests}, which has a problem. Work on "
+                            f"{rests} first: its hints, and asking your TA, are there.")
+                self._log(sid, by="student", decision=name, agent=None, source="code",
+                          observed=f"stuck on line {n} (verified, rests on {st.depends_on}) after "
+                                   f"{len(st.hints)} of 3 hints",
+                          why="the line is valid; point the student to the line it rests on, no offer",
+                          message=f"pointed to {rests}")
+                return s
             trig, src = self._trigger(st, hints_shown=len(st.hints), still_stuck=not disputed, disputed=disputed)
             existing = self._open_escalation_for(s, n)
-            name = "dispute" if disputed else "stuck"
             if trig and existing is None:
                 def apply(x: Session) -> None:
                     self._same_run(x, run)
@@ -1301,6 +1439,7 @@ class Supervisor:
             view = coerce(TAView, self.agents.ta_view(s.result, e.step))
         except Exception:
             view = fallback_ta_view(s.result, e.step)
+        view = view.model_copy(update={"lean_message": strip_markers(view.lean_message)})
         return {"escalation": e.public(), "session_id": s.id, "title": s.title, "context": s.context,
                 "claim": s.claim, "steps": s.public_result()["steps"], "view": view.model_dump()}
 
@@ -1361,6 +1500,12 @@ class Supervisor:
     def log_view(self, sid: str) -> dict:
         s = self.load(sid)
         return {"session_id": sid, "entries": s.log, "totals": runlog.totals(s.log), "budget": s.budget.public()}
+
+
+def _lines_phrase(ns: list[int]) -> str:
+    if len(ns) == 1:
+        return f"line {ns[0]}"
+    return "lines " + ", ".join(str(n) for n in ns[:-1]) + f" and {ns[-1]}"
 
 
 def _student_decision(d: Decision, s: Session) -> str:

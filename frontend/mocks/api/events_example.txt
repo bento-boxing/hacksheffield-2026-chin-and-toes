@@ -1,58 +1,67 @@
-# Server-sent events from GET /sessions/s-a26a0f8a/events right after POST /lines (one run), as the
+# Server-sent events from GET /sessions/s-84506df1/events right after POST /lines (one run), as the
 # real backend sent them (golden demo proof, so formalise is instant and the time is the Lean check).
 # Each event is 'id: <seq>' + 'data: <json>' + a blank line. Lines starting with ':' are keepalive
 # comments. The stream ends after phase 'finished': call EventSource.close() then.
 
-id: 28672057009
-data: {"seq": 28672057009, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Lines confirmed: turning them into Lean (this can take a few minutes).", "seconds": 0.0}
+id: 28681493706
+data: {"seq": 28681493706, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Lines confirmed: turning them into Lean (this can take a few minutes).", "seconds": 0.0}
 
-id: 28672057010
-data: {"seq": 28672057010, "state": "formalising", "agent": "lean", "phase": "start", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 0.0}
+id: 28681493707
+data: {"seq": 28681493707, "state": "formalising", "agent": "lean", "phase": "start", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 0.0}
 
-id: 28672057011
-data: {"seq": 28672057011, "state": "formalising", "agent": "lean", "phase": "end", "message": "Lines turned into Lean.", "seconds": 0.0}
+id: 28681493708
+data: {"seq": 28681493708, "state": "formalising", "agent": "lean", "phase": "end", "message": "Lines turned into Lean.", "seconds": 0.0}
 
-id: 28672057012
-data: {"seq": 28672057012, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Every line is ready: checking them with Lean.", "seconds": 0.0}
+id: 28681493709
+data: {"seq": 28681493709, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Every line is ready: checking them with Lean.", "seconds": 0.0}
 
-id: 28672057013
-data: {"seq": 28672057013, "state": "checking", "agent": "checker", "phase": "start", "message": "Checking every line with Lean...", "seconds": 0.0}
+id: 28681493710
+data: {"seq": 28681493710, "state": "checking", "agent": "checker", "phase": "start", "message": "Checking every line with Lean...", "seconds": 0.0}
 
-id: 28672057014
-data: {"seq": 28672057014, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 3.0}
+id: 28681493711
+data: {"seq": 28681493711, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 3.0}
 
-id: 28672057015
-data: {"seq": 28672057015, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 6.0}
+id: 28681493712
+data: {"seq": 28681493712, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 6.0}
 
-id: 28672057016
-data: {"seq": 28672057016, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 9.0}
+id: 28681493713
+data: {"seq": 28681493713, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 9.0}
 
-id: 28672057017
-data: {"seq": 28672057017, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 12.0}
+id: 28681493714
+data: {"seq": 28681493714, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 12.0}
 
-id: 28672057018
-data: {"seq": 28672057018, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 15.0}
+id: 28681493715
+data: {"seq": 28681493715, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 15.0}
 
-id: 28672057019
-data: {"seq": 28672057019, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 18.0}
+id: 28681493716
+data: {"seq": 28681493716, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 18.0}
 
-id: 28672057020
-data: {"seq": 28672057020, "state": "checking", "agent": "checker", "phase": "end", "message": "All lines checked.", "seconds": 20.0}
+id: 28681493717
+data: {"seq": 28681493717, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 21.0}
 
-id: 28672057021
-data: {"seq": 28672057021, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for patterns in your mistakes.", "seconds": 0.0}
+id: 28681493718
+data: {"seq": 28681493718, "state": "checking", "agent": "checker", "phase": "heartbeat", "message": "Checking every line with Lean...", "seconds": 24.0}
 
-id: 28672057022
-data: {"seq": 28672057022, "state": "checking", "agent": "memory", "phase": "start", "message": "Updating your mistake patterns...", "seconds": 0.0}
+id: 28681493719
+data: {"seq": 28681493719, "state": "checking", "agent": "checker", "phase": "end", "message": "All lines checked.", "seconds": 26.7}
 
-id: 28672057023
-data: {"seq": 28672057023, "state": "checking", "agent": "memory", "phase": "end", "message": "Patterns updated.", "seconds": 0.0}
+id: 28681493720
+data: {"seq": 28681493720, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for patterns in your mistakes.", "seconds": 0.0}
 
-id: 28672057024
-data: {"seq": 28672057024, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for lines your TA should see.", "seconds": 0.0}
+id: 28681493721
+data: {"seq": 28681493721, "state": "checking", "agent": "memory", "phase": "start", "message": "Updating your mistake patterns...", "seconds": 0.0}
 
-id: 28672057025
-data: {"seq": 28672057025, "state": "done", "agent": "supervisor", "phase": "decision", "message": "Done.", "seconds": 0.0}
+id: 28681493722
+data: {"seq": 28681493722, "state": "checking", "agent": "memory", "phase": "end", "message": "Patterns updated.", "seconds": 0.0}
 
-id: 28672057026
-data: {"seq": 28672057026, "state": "done", "agent": "supervisor", "phase": "finished", "message": "Done.", "seconds": 0.0}
+id: 28681493723
+data: {"seq": 28681493723, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for lines your TA should see.", "seconds": 0.0}
+
+id: 28681493724
+data: {"seq": 28681493724, "state": "checking", "agent": "escalation", "phase": "error", "message": "That step did not work; moving on.", "seconds": 0.0}
+
+id: 28681493725
+data: {"seq": 28681493725, "state": "done", "agent": "supervisor", "phase": "decision", "message": "Done.", "seconds": 0.0}
+
+id: 28681493726
+data: {"seq": 28681493726, "state": "done", "agent": "supervisor", "phase": "finished", "message": "Done.", "seconds": 0.0}

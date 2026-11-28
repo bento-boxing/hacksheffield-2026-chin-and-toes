@@ -1,5 +1,5 @@
 {
-  "session_id": "s-a26a0f8a",
+  "session_id": "s-84506df1",
   "student_id": "local",
   "state": "done",
   "message": "",
@@ -72,7 +72,7 @@
         "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
         "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2",
         "status": "verified",
-        "reason": "Uses an earlier line, and its conditions hold.",
+        "reason": "Uses the definition, and its conditions hold.",
         "counterexample": null,
         "passes_with": null,
         "hints": [],
@@ -94,7 +94,7 @@
         "student_line": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
         "readback": "T(n+1) = T(⌈(n+1)/3⌉) + 1",
         "status": "verified",
-        "reason": "Uses an earlier line, and its conditions hold.",
+        "reason": "Uses the definition, and its conditions hold.",
         "counterexample": null,
         "passes_with": null,
         "hints": [],
@@ -170,12 +170,13 @@
   },
   "escalations": [],
   "progress": null,
+  "notice": null,
   "budget": {
     "actions_used": 2,
     "actions_max": 12,
-    "seconds_used": 20.3,
+    "seconds_used": 26.9,
     "seconds_max": 600.0
   },
-  "created_at": "2026-11-28T20:27:37Z",
-  "updated_at": "2026-11-28T20:27:57Z"
+  "created_at": "2026-11-28T23:04:53Z",
+  "updated_at": "2026-11-28T23:05:20Z"
 }

@@ -223,7 +223,7 @@ class FakeParts:
         a = Agents(**{name: getattr(self, name) for name in (
             "read_images", "formalise", "validate_spec", "check_proof", "reason_for", "make_hints",
             "classify_mistake", "practice_questions", "should_escalate", "draft_email", "handoff", "ta_view",
-            "apply_override", "golden")})
+            "apply_override", "golden")}, model_up=lambda: True)
         if real_escalation:
             from margin import escalation
 

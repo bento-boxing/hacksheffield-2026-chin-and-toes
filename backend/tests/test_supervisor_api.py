@@ -273,6 +273,7 @@ def test_golden_lookup_reads_fixture_files(parts, tmp_path):
 
 def test_model_fallback_spec_tries_golden_first(parts):
     parts.formalise_source = "fallback"
+    parts.golden_spec = FakeParts().formalise([store.Line(n=i, text=t) for i, t in enumerate(LINES, 1)])
     sup = make_supervisor(parts)
     s = sup.create_session(lines=LINES)
     sup.confirm_lines(s.id, [{"text": t} for t in LINES])
@@ -280,7 +281,7 @@ def test_model_fallback_spec_tries_golden_first(parts):
     s = store.load(s.id)
     ds = [e["decision"] for e in s.log]
     assert ds.index("golden") == ds.index("formalise") + 1  # adapted: golden before anything else
-    assert s.state == "done"
+    assert s.state == "done" and s.spec.source == "golden"  # (no golden match: see test_integration, item 1)
 
 
 def test_checker_retried_once_then_fails_clearly(parts):
