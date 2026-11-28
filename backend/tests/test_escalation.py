@@ -367,6 +367,44 @@ def test_handoff_to_defaults_to_config_and_may_be_empty(monkeypatch):
     assert link.startswith("mailto:ta@example.ac.uk?subject=") and "To: ta@example.ac.uk" in eml
 
 
+def parse_eml(eml: str):
+    return email.message_from_bytes(eml.encode("utf-8"), policy=email.policy.default)
+
+
+def test_handoff_accepts_a_display_name():
+    _, _, d = demo_draft()
+    for to in ("TA Name <ta@uni.ac.uk>", '"Dr. X, TA" <ta@uni.ac.uk>', "  ta@uni.ac.uk "):
+        link, eml = handoff(d, to)
+        assert link.startswith("mailto:ta@uni.ac.uk?subject=")
+        assert parse_eml(eml)["To"] == "ta@uni.ac.uk"
+    for bad in ("TA Name <ta@uni.ac.uk>\r\nBcc: x@y.z", "TA Name <no-at-sign>", "a@b, c@d"):
+        with pytest.raises(ValueError):
+            handoff(d, bad)
+
+
+def test_eml_keeps_lines_short_with_a_very_long_message():
+    proof = demo_proof()
+    long_msg = ("I think k ≥ 2 here because n ≥ 2, so ⌈(n+1)/3⌉ ≥ 1, " * 40).strip()
+    assert len(long_msg) > 1500 and "\n" not in long_msg
+    d = draft_email(Escalation(step=5, trigger="student_dispute", student_message=long_msg), proof, TITLE)
+    for draft in (d, demo_draft()[2]):
+        _, eml = handoff(draft, "ta@uni.ac.uk")
+        assert max(len(line.encode("utf-8")) for line in eml.split("\r\n")) <= 998
+        msg = parse_eml(eml)
+        assert msg["Subject"] == draft.subject
+        assert msg.get_content().replace("\r\n", "\n") == draft.body
+    # an ordinary draft stays readable; the long one is re-encoded by the library
+    assert parse_eml(handoff(demo_draft()[2])[1])["Content-Transfer-Encoding"] == "8bit"
+    assert parse_eml(handoff(d)[1])["Content-Transfer-Encoding"] in ("quoted-printable", "base64")
+    unicode_subject = d.model_copy(update={"subject": "Is line 5 right? T(k) ≤ 2 log₂ k, ⌈(n+1)/3⌉ " * 3})
+    msg = parse_eml(handoff(unicode_subject)[1])
+    assert msg["Subject"] == _norm(unicode_subject.subject)
+
+
+def _norm(s):
+    return " ".join(s.split())
+
+
 def test_handoff_refuses_header_injection():
     _, _, d = demo_draft()
     for bad in ("ta@example.ac.uk\r\nBcc: x@y.z", "not an address", "a@b.c>"):
@@ -423,7 +461,6 @@ def test_override_keeps_other_dependencies_and_conditions():
                                                        "reason": "x"})
     proof.steps[7].depends_on = [3, 5]
     proof.steps[7].reason = escalation.reason_for("verified", depends_on=[3, 5])
-    assert proof.steps[7].reason == "A valid step, but it rests on lines 3 and 5, which have a problem."
     proof.steps[6].depends_on = [5]
     proof.steps[6].detail.overridden_by = "ta"
     proof.steps[6].reason = "Accepted by your TA: fine."
@@ -431,9 +468,37 @@ def test_override_keeps_other_dependencies_and_conditions():
 
     after = apply_override(proof, 5, "ok")
     assert after.steps[7].depends_on == [3]
-    assert after.steps[7].reason == "A valid step, but it rests on line 3, which has a problem."
+    # whichever reason_for runs (the stand-in or part 1's), the reason is rebuilt: 3 is named, 5 is not
+    r8 = after.steps[7].reason
+    assert r8 == escalation.reason_for("verified", tactic="linarith", depends_on=[3])
+    assert "3" in r8 and "5" not in r8
     assert after.steps[6].depends_on == [] and after.steps[6].reason == "Accepted by your TA: fine."
     assert after.proved_under == ["n > 0"]
+
+
+def test_override_clears_a_dependency_chain():
+    proof = demo_proof()
+    proof.steps[6].depends_on = [6]  # 6 rests on 5, 7 rests on 6
+    proof.steps[6].reason = escalation.reason_for("verified", depends_on=[6])
+    proof.steps[7].depends_on = [3, 7]  # 8 rests on 7 and on a step that stays a problem
+    proof.steps[2] = proof.steps[2].model_copy(update={"status": "not_justified", "reason": "x"})
+    after = apply_override(proof, 5, "fine")
+    assert [s.depends_on for s in after.steps[5:]] == [[], [], [3]]
+    assert after.steps[6].reason == escalation.reason_for("verified", tactic="log") and "6" not in \
+        after.steps[6].reason
+    assert after.steps[7].reason == escalation.reason_for("verified", tactic="linarith", depends_on=[3])
+    assert "7" not in after.steps[7].reason
+
+
+def test_override_of_an_inconsistent_assumption():
+    proof = demo_proof()
+    s2 = proof.steps[1]
+    s2.status, s2.detail.inconsistent = "false", True
+    s2.reason = escalation.reason_for("false", inconsistent=True)
+    proof.steps[2].depends_on = [2]
+    after = apply_override(proof, 2, "The hypothesis is fine as stated.")
+    assert after.steps[1].status == "verified" and after.steps[1].detail.inconsistent is False
+    assert after.steps[2].depends_on == []
 
 
 def test_override_needs_a_note_and_a_step():
