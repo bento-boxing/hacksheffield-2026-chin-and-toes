@@ -10,6 +10,7 @@ import logging
 import os
 import re
 from email.message import EmailMessage
+from email.utils import parseaddr
 from urllib.parse import quote
 
 from . import checker, config, llm
@@ -475,9 +476,7 @@ def handoff(draft: EmailDraft, to: str = "") -> tuple[str, str]:
     `config.TA_EMAIL`, which may be empty (the student fills it in). The .eml carries `X-Unsent: 1`, so mail
     clients that honour it (Outlook) open it as a draft ready to send.
     """
-    to = (to or config.TA_EMAIL or "").strip()
-    if any(c in to for c in "\r\n<>\"") or (to and "@" not in to):
-        raise ValueError("not an email address")
+    to = _bare_address(to or config.TA_EMAIL or "")
     subject = _norm_ws(draft.subject)  # a header: never let a newline through
     body = draft.body.replace("\r\n", "\n")
 
@@ -486,14 +485,30 @@ def handoff(draft: EmailDraft, to: str = "") -> tuple[str, str]:
         body.replace("\n", "\r\n"), safe=""
     )
 
-    msg = EmailMessage(policy=email.policy.default.clone(linesep="\r\n"))
+    # The library picks the transfer encoding: readable 8bit while every line fits RFC 5322's 998 characters,
+    # quoted-printable or base64 otherwise. Headers are written with the usual 78-character folding.
+    headers_policy = email.policy.default.clone(linesep="\r\n")
+    msg = EmailMessage(policy=headers_policy.clone(max_line_length=998))
     if to:
         msg["To"] = to
     msg["Subject"] = subject
     msg["X-Unsent"] = "1"
-    msg.set_content(body, cte="8bit")
-    eml = msg.as_bytes().decode("utf-8")
+    msg.set_content(body)
+    eml = msg.as_bytes(policy=headers_policy).decode("utf-8")
     return link, eml
+
+
+def _bare_address(to: str) -> str:
+    """"TA Name <ta@uni.ac.uk>" or "ta@uni.ac.uk" -> "ta@uni.ac.uk"; "" stays "". Anything else: ValueError."""
+    to = to.strip()
+    if not to:
+        return ""
+    if "\r" in to or "\n" in to:
+        raise ValueError("not an email address")
+    _, addr = parseaddr(to)
+    if "@" not in addr or any(c in addr for c in " \t<>\",;"):
+        raise ValueError("not an email address")
+    return addr
 
 
 # ---------------------------------------------------------------- TA side
@@ -524,8 +539,9 @@ def apply_override(proof: CheckResult, step: int, note: str) -> CheckResult:
     - the step: `verified`, reason "Accepted by your TA: <note>", `detail.overridden_by = "ta"`, revealed hints
       cleared, and its own counterexample, passes_with, depends_on and mistake type cleared (the TA has judged
       the step as a whole; leaving them would contradict the verdict);
-    - every other step that listed it in `depends_on` loses it, and its reason is rebuilt with `reason_for`
-      (unless a TA accepted that step too, whose reason is the TA's);
+    - every other step that listed it in `depends_on` loses it, and so, repeatedly, does every step that listed
+      a step which is now plainly verified (a chain 5 <- 6 <- 7 is cleared by accepting 5); their reasons are
+      rebuilt with `reason_for` (unless a TA accepted that step too, whose reason is the TA's);
     - `proved_under` is recomputed from the remaining missing_condition steps.
     Does not run Lean, so `reaches_claim` is left as the checker found it. The input is not modified.
     """
@@ -543,12 +559,24 @@ def apply_override(proof: CheckResult, step: int, note: str) -> CheckResult:
     target.hints = []
     target.detail.overridden_by = "ta"
     target.detail.mistake_type = None
+    target.detail.inconsistent = False
 
+    # A step stops being a problem once it is plainly verified (no depends_on of its own). Drop such steps from
+    # every depends_on until nothing changes, so a chain 5 <- 6 <- 7 is cleared by accepting 5.
+    rebuilt: set[int] = set()
+    while True:
+        clean = {s.step for s in out.steps if s.status == "verified" and not s.depends_on}
+        progress = False
+        for s in out.steps:
+            kept = [k for k in s.depends_on if k not in clean]
+            if kept != s.depends_on:
+                s.depends_on = kept
+                rebuilt.add(s.step)
+                progress = True
+        if not progress:
+            break
     for s in out.steps:
-        if s.step == step or step not in s.depends_on:
-            continue
-        s.depends_on = [k for k in s.depends_on if k != step]
-        if s.detail.overridden_by != "ta":
+        if s.step in rebuilt and s.detail.overridden_by != "ta":
             s.reason = _canned_reason(s)
 
     seen: list[str] = []
