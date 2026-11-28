@@ -113,9 +113,10 @@ def to_png(im: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def ink_rows(im: Image.Image, threshold: int = 140) -> list[bool]:
-    """For each pixel row: does it contain ink (any pixel darker than `threshold` in greyscale)?"""
-    g = ImageOps.grayscale(im)
+def ink_rows(im: Image.Image, threshold: int = 180) -> list[bool]:
+    """For each pixel row: does it contain ink (a pixel darker than `threshold` after greyscale + autocontrast,
+    so light green or purple ink on cream paper still counts)?"""
+    g = ImageOps.autocontrast(ImageOps.grayscale(im), cutoff=1)
     w, h = g.size
     px = g.load()
     step = max(1, w // 400)  # sample columns; strokes are several px wide
