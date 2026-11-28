@@ -71,7 +71,7 @@ def test_silence_is_never_a_pass(monkeypatch):
 def test_crash_with_partial_output(monkeypatch):
     """Lean killed after its first message (exit -9): nothing after it may come out verified."""
     def crash(src, timeout=0):
-        first = next(b for b in blocks(src) if b[3] == "margin_auto")
+        first = next(b for b in blocks(src) if "margin_auto" in b[3])
         return LeanRun(exit_code=-9, messages=[LeanMessage("information", first[1], 0, "MARGIN:norm_num")])
 
     monkeypatch.setattr(checker, "run_lean", crash)
@@ -84,7 +84,7 @@ def test_crash_with_partial_output(monkeypatch):
 def test_error_limit_cuts_the_rest(monkeypatch):
     """After Lean's 100-error limit, later examples are silent or half-reported: none of them passes."""
     def limit(src, timeout=0):
-        bs = [b for b in blocks(src) if b[3] == "margin_auto"]
+        bs = [b for b in blocks(src) if "margin_auto" in b[3]]
         msgs = [LeanMessage("error", bs[0][1], 0, "MARGIN:none"),
                 LeanMessage("error", bs[0][1], 0, "maximum number of errors (100) reached, aborting")]
         msgs += [LeanMessage("information", b[1], 0, "MARGIN:ring") for b in bs[1:]]  # traces, errors lost
@@ -464,3 +464,105 @@ def test_counterexample_names_only_the_lines_own_variables():
     target = numeric.parse_lean("(↑n : ℝ) ^ (2 : ℕ) = (↑n : ℝ)")
     found = numeric.search(m, [numeric.Var("c", "real"), numeric.Var("n", "nat", 1)], target, cons)
     assert found.text == "n = 2: left side is 4, right side is 2"
+
+
+# ---------------------------------------------------------------- second review
+
+
+def test_no_dependency_check_means_no_plain_verified(monkeypatch):
+    """Budget gone before pass B: a line passing after a problem line rests on it, and the goal is unknown."""
+    monkeypatch.setattr(checker, "MAX_RUNS", 1)
+    fake = fake_lean(lambda c, p: "fail" if c in ("x = 1", "False") else "pass")
+    monkeypatch.setattr(checker, "run_lean", fake)
+    r = checker.check_proof(ProofSpec(binders="(x : ℝ)", goal="x + 0 = x",
+                                      steps=[S(1, "claim", "x = 1"), S(2, "claim", "x + 0 = x")]))
+    assert len(fake.calls) == 1
+    assert r.steps[0].status == "not_justified"
+    assert r.steps[1].status == "verified" and r.steps[1].depends_on == [1]
+    assert r.reaches_claim is None
+
+
+def test_rerun_after_a_bad_statement_is_partial(monkeypatch):
+    """Only the examples the untranslatable line touched are run again."""
+    calls = []
+
+    def run_(src, timeout=0):
+        calls.append(src)
+        lines = src.split("\n")
+        msgs = []
+        for start, pl, concl, proof in blocks(src):
+            if proof.startswith('fail "MARGIN:probe"'):
+                msgs.append(LeanMessage("error", pl, 0, "MARGIN:probe\n⊢ False"))
+                for n in range(start, pl):
+                    if lines[n - 1].startswith("    (step2 :"):
+                        msgs.append(LeanMessage("error", n, 0, "unknown identifier 'zzz'"))
+            elif concl == "zzz = 1":
+                msgs.append(LeanMessage("error", pl - 1, 0, "unknown identifier 'zzz'"))
+            elif concl == "False":
+                msgs.append(LeanMessage("error", pl, 0, "failed"))
+            else:
+                msgs.append(LeanMessage("information", pl, 0, "MARGIN:ring"))
+        return LeanRun(exit_code=1, messages=msgs)
+
+    monkeypatch.setattr(checker, "run_lean", run_)
+    steps = [S(1, "claim", "x + 0 = x"), S(2, "claim", "zzz = 1")] + [S(i, "claim", f"x + {i} = {i} + x")
+                                                                     for i in range(3, 7)]
+    r = checker.check_proof(ProofSpec(binders="(x : ℝ)", steps=steps))
+    assert [s.status for s in r.steps] == ["verified", "translation_failed"] + ["verified"] * 4
+    assert len(calls) == 2
+    again = [b for b in blocks(calls[1])]
+    assert "x + 0 = x" not in [b[2] for b in again]  # untouched examples are not re-run
+    assert [b[3][:20] for b in again if b[2] == "False"] == ['fail "MARGIN:probe"']  # the probe, not the binder check
+    again = [b[2] for b in again]
+    assert sorted(c for c in again if c.startswith("x +")) == [f"x + {i} = {i} + x" for i in range(3, 7)]
+
+
+def test_definition_wording():
+    assert checker.reason_for("verified", tactic="hypothesis", definition=True) == \
+        "Uses the definition, and its conditions hold."
+    assert checker.reason_for("verified", tactic="hypothesis") == "Uses an earlier line, and its conditions hold."
+    assert checker.reason_for("verified", tactic="ring", definition=True).startswith("Algebra")
+
+
+def test_definition_trace_is_tried_first_without_the_students_lines():
+    assert checker._claim_tactic(["step1", "step2"]) == "first | (clear step2 step1; margin_defn) | margin_auto"
+    assert checker._claim_tactic([]) == "first | (margin_defn) | margin_auto"
+
+
+@pytest.mark.lean
+@lean
+def test_probe_budget_and_bad_statement():
+    """P12: a long proof with an untranslatable line; nothing after the false line 1 may be plainly verified."""
+    filler = [S(i, "claim", f"x + {i} = {i} + x ∧ x * {i} = {i} * x ∧ x - {i} = -{i} + x") for i in range(4, 25)]
+    r = run(ProofSpec(binders="(k : ℕ) (hk : 1 ≤ k) (x : ℝ)", steps=[
+        S(1, "claim", "k = 0"), S(2, "claim", "(k : ℝ) * Real.cos 0 = 5"), S(3, "claim", "zzz = 1")] + filler))
+    assert r.steps[0].status == "false"
+    assert r.steps[1].status == "verified" and r.steps[1].depends_on == [1]
+    assert r.steps[2].status == "translation_failed"
+    assert all(s.status == "verified" and not s.depends_on for s in r.steps[3:]), \
+        [(s.step, s.status, s.depends_on) for s in r.steps[3:]]
+    assert r.lean_runs <= checker.MAX_RUNS
+
+
+@pytest.mark.lean
+@lean
+def test_probe_implied_condition_middle_part_and_reachable_goal():
+    r = run(ProofSpec(binders="(x y z : ℝ) (k : ℕ) (hk : 1 ≤ k)", goal="z = 3", steps=[
+        S(1, "assumption", "0 ≠ x"), S(2, "assumption", "x ^ 2 = x"), S(3, "claim", "x = 1"),
+        S(4, "claim", "y + 0 = y ∧ y = 2 ∧ y * 1 = y"), S(5, "assumption", "2 * z = 6"), S(6, "claim", "k = 0"),
+        S(7, "claim", "z = 3"), S(8, "claim", "z * k = 0")]))
+    assert status(r) == ["assumption", "assumption", "verified", "false", "assumption", "false", "verified",
+                         "verified"]
+    assert "part 2 of 3" in r.steps[3].detail.lean_message
+    assert r.steps[3].counterexample.startswith("y = 0:")
+    assert r.steps[6].depends_on == [] and r.steps[7].depends_on == [6]
+    assert r.reaches_claim is True  # the goal follows from line 7, without the false line 6
+
+
+@pytest.mark.lean
+@lean
+def test_demo_line_one_uses_the_definition():
+    fx = json.loads((PROOFS / "demo_q1iii_tidy.json").read_text())
+    r = run(ProofSpec(**fx["spec"]))
+    assert r.steps[0].reason == "Uses the definition, and its conditions hold."
+    assert r.steps[0].detail.tactic == "hypothesis"
