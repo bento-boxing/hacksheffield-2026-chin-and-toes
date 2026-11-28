@@ -23,6 +23,8 @@ from tests.conftest import make_client
 from tests.fakes import CLAIM, CONTEXT, LINES, FakeParts
 
 MOCKS = Path(__file__).resolve().parents[2] / "frontend" / "mocks"
+FIXED_PROOF = config.FIXTURES_DIR / "transcriptions" / "demo_q1iii_fixed.json"
+FIXED_GOLDEN = config.FIXTURES_DIR / "proofs" / "demo_q1iii_fixed.json"
 REAL_FIXTURES = config.FIXTURES_DIR  # captured at import, before the autouse fixture points it at a temp dir
 
 # Objects whose keys are data (mistake types, agent names), not field names: compare the values only.
@@ -153,7 +155,28 @@ def run_story(tmp: Path, real_checker: bool) -> dict:
                                                                  "claim": CLAIM}).json()
         got["post_dispute.json"] = c.post(f"/sessions/{chk['session_id']}/steps/5/dispute",
                                           json={"message": "I checked T(3)."}).json()
+        for _ in range(3):
+            c.post(f"/sessions/{chk['session_id']}/steps/6/hint")
+        got["post_stuck_resting.json"] = c.post(f"/sessions/{chk['session_id']}/steps/6/stuck").json()
+        if FIXED_GOLDEN.exists() and real_checker:
+            fx = json.loads(FIXED_PROOF.read_text(encoding="utf-8"))
+            agents.check_proof = checker.check_proof
+            fsid = c.post("/sessions", json={"lines": fx["lines"], "context": fx["context"],
+                                             "claim": fx["claim"]}).json()["session_id"]
+            c.post(f"/sessions/{fsid}/lines", json={"lines": [{"text": x} for x in fx["lines"]]})
+            sup.wait(fsid, 600)
+            got["get_session_fixed.json"] = c.get(f"/sessions/{fsid}").json()
         got["get_student_patterns.json"] = c.get("/students/local/patterns").json()
+
+        # no model, and a line one character off the golden store
+        agents.model_up = lambda: False
+        typo = list(LINES)
+        typo[4] = typo[4].rstrip(".")
+        nm = c.post("/sessions", json={"lines": typo, "context": CONTEXT, "claim": CLAIM}).json()["session_id"]
+        c.post(f"/sessions/{nm}/lines", json={"lines": [{"text": x} for x in typo]})
+        sup.wait(nm, 60)
+        got["get_session_no_model.json"] = c.get(f"/sessions/{nm}").json()
+        agents.model_up = lambda: True
 
         parts.check_failures_left = 2
         agents.check_proof = parts.check_proof
@@ -184,7 +207,10 @@ def load(name: str):
     return json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("name", mock_files())
+LEAN_ONLY = {"get_session_fixed.json"}  # needs the real checker on the corrected proof
+
+
+@pytest.mark.parametrize("name", [m for m in mock_files() if m not in LEAN_ONLY])
 def test_mock_has_the_shape_of_the_real_response(story, name):
     assert name in story, f"{name} is not produced by the story: add it to run_story"
     problems = diff(load(name), story[name])
@@ -194,6 +220,7 @@ def test_mock_has_the_shape_of_the_real_response(story, name):
 @pytest.mark.lean
 @pytest.mark.parametrize("name", mock_files())
 def test_mock_has_the_shape_of_the_real_response_with_the_real_checker(story_lean, name):
+    assert name in story_lean, f"{name} is not produced by the story: add it to run_story"
     problems = diff(load(name), story_lean[name])
     assert not problems, "\n".join(problems)
 
@@ -213,7 +240,27 @@ def test_the_mocks_hold_what_the_real_checker_and_tutor_return(story_lean):
 
 
 def test_every_mock_is_covered():
-    assert len(mock_files()) == 22  # 21 responses in mocks/api plus week3_proof.json
+    expected = 24 + (1 if FIXED_GOLDEN.exists() else 0)  # 23 (or 24) in mocks/api plus week3_proof.json
+    assert len(mock_files()) == expected
+    assert ("get_session_fixed.json" in mock_files()) == FIXED_GOLDEN.exists()
+
+
+def test_the_no_model_mock_says_what_happened():
+    s = load("get_session_no_model.json")
+    assert s["state"] == "failed" and s["result"] is None and s["escalations"] == []
+    assert "not available" in s["message"]
+
+
+def test_the_resting_line_mock_points_to_line_5():
+    s = load("post_stuck_resting.json")
+    assert "rests on line 5" in s["notice"] and s["escalations"][-1]["step"] != 6
+
+
+@pytest.mark.skipif(not FIXED_GOLDEN.exists(), reason="fixtures/proofs/demo_q1iii_fixed.json is not written yet")
+def test_the_fixed_proof_mock_is_clean():
+    s = load("get_session_fixed.json")
+    assert all(x["status"] in ("verified", "assumption", "note") for x in s["result"]["steps"])
+    assert s["result"]["proved_under"] == [] and len(s["result"]["steps"]) == 9
 
 
 def test_story_states_match_the_mock_states(story):

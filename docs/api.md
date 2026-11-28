@@ -89,6 +89,7 @@ The frontend can replace its whole copy of the session with each response.
   "result": {"steps": [...], "reaches_claim": true, "proved_under": ["n >= 3"], "goal_readback": "T(n+1) ≤ 2 log₂(n+1)"},
   "escalations": [],
   "progress": null,
+  "notice": null,
   "budget": {"actions_used": 3, "actions_max": 12, "seconds_used": 41.2, "seconds_max": 600},
   "created_at": "2026-11-29T09:14:02Z",
   "updated_at": "2026-11-29T09:15:10Z"
@@ -99,12 +100,13 @@ The frontend can replace its whole copy of the session with each response.
 | --- | --- |
 | `session_id` | Use it in every other call. |
 | `state` | See "Session states". |
-| `message` | A sentence for the student when something went wrong or a fallback was used (e.g. "We could not read the photo. Please type your lines."). `""` when there is nothing to say. |
+| `message` | A sentence for the student when something went wrong or a fallback was used (e.g. "We could not read the photo. Please type your lines."). `""` when there is nothing to say. See "When the model is not available" for the messages a session can end with. |
 | `source` | `"photo"` or `"typed"`. |
 | `title`, `context`, `claim` | What the student entered (the title defaults to the claim). |
 | `lines` | The lines to confirm (while `awaiting_confirmation`), afterwards the confirmed lines. See "Line". |
 | `result` | `null` until the check is done. Then the check result (see "Check result"). |
 | `escalations` | Escalation offers and their progress, oldest first. See "Escalation". |
+| `notice` | A one-off sentence answering the request just made, or `null`. Today only `POST .../stuck` on a verified line that rests on another sets it (see that endpoint). Not stored: the next `GET` has `null`. Show it once, e.g. as a toast next to the line. |
 | `progress` | While a run is going (or queued): the latest event (same shape as a server-sent event). `null` when idle. Lets the UI poll instead of streaming. **It can already be an object in the response to `POST /sessions` (photo) and `POST /lines`**, because the run starts at once. |
 | `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. The clock starts when the run actually starts (a run queued behind another proof shows `seconds_used: 0`). Only the agent actions (`read`, `formalise`, `reformalise`, `golden`, `check`) count; updating memory and making TA offers are bookkeeping and always run. The defaults are 12 actions and 600 s: a formalise may use all but the last 120 s (kept for the check), so a 3-minute formalise with a repair fits; the one retry of untranslated lines starts only with at least 240 s left. |
 
@@ -129,6 +131,24 @@ any running state ──▶ failed   (message says why; POST /lines again to ret
 A session survives a backend restart. A run that was interrupted by a restart is picked up again where it
 stopped. If a session file is ever damaged, the session comes back as `failed` with the message "Something went
 wrong on our side with this proof. Your lines are saved: press Check to try again." and its lines kept.
+
+### When the model is not available, or nothing could be translated
+
+The checker (Lean) needs no model, but reading a photo, translating lines that are not in the golden store, and
+model hints do. Before each of those the backend checks in about 3 s whether the model server answers, so the
+student is never left waiting minutes for a call that cannot succeed (without that check an unroutable model
+address took 120 to 136 s to fail).
+
+| Situation | What the session shows |
+| --- | --- |
+| Photo, no model | `awaiting_confirmation` at once, one empty flagged line, `message`: "The handwriting reader is not available right now. Please type your lines below." |
+| Lines not in the golden store, no model | `failed` within seconds, `result: null`, no escalation offers, lines kept, `message`: "We could not check this proof: the model that turns your lines into Lean is not available right now. Your lines are saved: press Check to try again." |
+| The model answered, but nothing usable came back | `failed`, `result: null`, no offers, lines kept, `message`: "We could not turn your lines into something we can check. That is our limitation, not a mistake of yours. Your lines are saved: you can write a line more plainly and press Check again." |
+| Some lines could not be checked (`translation_failed` or `not_justified` after the retry) | `done`. Up to 2 such lines: one TA offer each. More than 2: no offers, and one `message`, e.g. "We could not check lines 3, 4 and 7. That is usually our limitation, not your mistake. You can ask your TA about any line with “I think this line is right”." |
+| Hints with `MARGIN_HINTS=model`, no model | the template hints, at once. |
+
+The golden store matches the typed lines exactly (after collapsing spaces): one character off and the proof is not
+golden. Mock: `get_session_no_model.json` (the demo with one full stop missing, no model).
 
 ### Line
 
@@ -168,9 +188,9 @@ wrong on our side with this proof. Your lines are saved: press Check to try agai
 {
   "step": 5,
   "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
-  "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+  "readback": "T(k) ≤ 2 log₂ k for k = ⌈(n+1)/3⌉, by the induction hypothesis",
   "status": "missing_condition",
-  "reason": "This only holds when n >= 3. For example it fails at n = 2: left side is 1, right side is 0.",
+  "reason": "This only holds when n ≥ 3. For example it fails at n = 2: left side is 1, right side is 0.",
   "counterexample": "n = 2: left side is 1, right side is 0",
   "passes_with": "n >= 3",
   "hints": [],
@@ -345,7 +365,8 @@ A hint, stuck, dispute, open or TA override that was already in progress when th
 with `409` ("This proof is being checked again. Please wait for the new result.") rather than applied to the
 new check.
 
-Errors: `400` no lines or an empty line that is not marked unreadable; `409` while `reading`, `formalising` or
+Errors: `400` no lines or an empty line that is not marked unreadable; `409` while a hint or an email draft is
+being written for this session (a model hint can take minutes: wait for it), or while `reading`, `formalising` or
 `checking`.
 
 Mock: `post_lines.json`.
@@ -373,6 +394,11 @@ revealed (before that the backend answers but creates no offer).
 
 Body: none. → `200` Session. If the escalation rule fires, `escalations` has a new offer for this line
 (trigger `hints_exhausted`): show "Ask your TA about this line?" with an Open button.
+
+On a `verified` line that rests on another (non-empty `depends_on`) there is no offer: the line itself is valid.
+The response's `notice` points the student to the line it rests on: "Line 6 is a valid step, but it rests on
+line 5, which has a problem. Work on line 5 first: its hints, and asking your TA, are there." Show the notice and
+link to that line. (A dispute on such a line does create an offer.) Mock: `post_stuck_resting.json`.
 
 Errors: `404`, `409` session not `done`.
 
@@ -527,6 +553,10 @@ outcome) and every agent action the student or TA caused. **Frontend calls it** 
 
 ### GET /students/{student_id}/patterns
 
+The "Pattern spotted" message also arrives live: right after a check, the event stream carries a `memory` event
+with `phase: "end"` and the same message (e.g. "Pattern spotted: this is the 2nd time a hypothesis was used outside
+the range it covers."), before `finished`. The patterns endpoint is the place to read it any time later.
+
 Memory: which kinds of mistake this student makes. **Frontend calls it** on the results view (a "Pattern
 spotted" card) and on a profile panel.
 
@@ -565,12 +595,33 @@ Mock: `frontend/mocks/week3_proof.json`.
 ### GET /health
 
 ```json
-{"ok": true, "model_url": "http://172.17.0.1:11434", "lean_warm": true, "warm_up_seconds": 3.4,
- "golden": true, "hints_mode": "template"}
+{"ok": true, "model_url": "http://172.17.0.1:11434", "lean": "ready", "lean_warm": true, "warm_up_seconds": 3.4,
+ "lean_error": null, "golden": true, "hints_mode": "template"}
 ```
-For checking the backend is up. `lean_warm`: `false` while the server is warming Lean up after starting (the
-first check is about 25 s slower until it is `true`), `true` once done, `null` if no warm-up was run.
-`golden` and `hints_mode` say how the server was started (`MARGIN_GOLDEN`, `MARGIN_HINTS`).
+For checking the backend is up, and that Lean works. The server warms Lean up in the background when it starts
+(one trivial Lean run, which must come back clean):
+
+| `lean` | Meaning |
+| --- | --- |
+| `warming` | still running (about 25 s on a cold machine); the first check is slower until it is `ready` |
+| `ready` | Lean works; `warm_up_seconds` says how long the warm-up took |
+| `failed` | Lean does not work (a broken or missing Lean folder): checks will fail. `lean_error` names the error class; the details are in `runlog.jsonl` |
+| `off` | no warm-up was run (a test app) |
+
+`lean_warm` is `true` only for `ready`. `golden` and `hints_mode` say how the server was started (`MARGIN_GOLDEN`,
+`MARGIN_HINTS`).
+
+### Running the demo from a clean start
+
+Sessions, mistake counts ("Pattern spotted") and the TA inbox persist in `MARGIN_DATA_DIR` (default
+`backend/data/`), so rehearsals show up in the demo. Before the demo either start the server on a fresh folder:
+
+```
+cd backend && MARGIN_DATA_DIR=$(mktemp -d) MARGIN_GOLDEN=1 MARGIN_HINTS=template MARGIN_LEAN_DIR=<repo>/lean \
+    .venv/bin/uvicorn main:app --port 8000
+```
+or empty the current one, with the server stopped: `cd backend && .venv/bin/python tools/reset_demo.py` (it
+removes only `sessions/`, `profiles.json` and `runlog.jsonl`, and refuses a folder that is not margin's).
 
 ---
 
@@ -598,4 +649,8 @@ times and the run log's seconds are from the real run.
 8. The student's session afterwards: `get_session_resumed.json`. Line 5 accepted by the TA, line 6 plainly
    verified, `proved_under: []`.
 9. Any time: `get_session_log.json`, `get_student_patterns.json`, `events_example.txt`.
+10. Other states: `post_stuck_resting.json` ("still stuck" on line 6, which rests on line 5: a `notice`, no offer);
+    `get_session_no_model.json` (one full stop off the golden demo and no model: `failed` with a clear message);
+    `get_session_fixed.json` (the corrected 9-line proof: every line holds, `proved_under: []`), when the golden
+    store has it.
    `get_session_failed.json` shows the `failed` state.

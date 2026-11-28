@@ -1,8 +1,8 @@
 {
   "escalations": [
     {
-      "id": "e-f66b225e",
-      "session_id": "s-a26a0f8a",
+      "id": "e-08d5c070",
+      "session_id": "s-84506df1",
       "student_id": "local",
       "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
       "step": 5,
@@ -10,7 +10,7 @@
       "status_of_step": "missing_condition",
       "trigger": "hints_exhausted",
       "status": "sent",
-      "updated_at": "2026-11-28T20:27:57Z"
+      "updated_at": "2026-11-28T23:05:20Z"
     }
   ]
 }
