@@ -30,16 +30,30 @@ FIXTURES = config.FIXTURES_DIR / "transcriptions"
 
 COMPARE_IDS = ["fc2_sgt_w3_q2", "fc2_notes_w3_hanoi", "dst_lgt_w1_q2"]
 
+_Q = {"model": "qwen3-vl:2b"}
 SETTINGS: dict[str, dict] = {
-    "base": {"prompt": "latex"},  # the first setting: whole page, 800 px, greyscale, LaTeX prompt
-    "final": {},  # vision.DEFAULTS (= "unicode")
-    "colour": {"prompt": "latex", "grey": False},
-    "w640": {"prompt": "latex", "width": 640},
-    "w1024": {"prompt": "latex", "width": 1024, "max_height": 1800},
-    "strips2": {"prompt": "latex", "strips": 2},
-    "strips3": {"prompt": "latex", "strips": 3},
-    "unicode": {"prompt": "unicode"},
-    "json": {"prompt": "json"},
+    # qwen3-vl:2b (first comparison)
+    "base": {**_Q, "prompt": "latex"},  # the first setting: whole page, 800 px, greyscale, LaTeX prompt
+    "final": {**_Q},  # its MODELS entry (= "unicode")
+    "colour": {**_Q, "prompt": "latex", "grey": False},
+    "w640": {**_Q, "prompt": "latex", "width": 640},
+    "w1024": {**_Q, "prompt": "latex", "width": 1024, "max_height": 1800},
+    "strips2": {**_Q, "prompt": "latex", "strips": 2},
+    "strips3": {**_Q, "prompt": "latex", "strips": 3},
+    "unicode": {**_Q, "prompt": "unicode"},
+    "json": {**_Q, "prompt": "json"},
+    # glm-ocr
+    "glm_text": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False},
+    "glm_formula": {"model": "glm-ocr", "prompt": "ocr_formula", "prefill": False},
+    "glm_text_s3": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "strips": 3},
+    "glm_text_w1200": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "width": 1200,
+                       "max_height": 2000},
+    "glm_final": {"model": "glm-ocr"},  # its MODELS entry
+    # qwen3.5:4b
+    "q35_unicode": {"model": "qwen3.5:4b", "prompt": "unicode", "prefill": False},
+    "q35_unicode_prefill": {"model": "qwen3.5:4b", "prompt": "unicode", "prefill": True},
+    "q35_latex": {"model": "qwen3.5:4b", "prompt": "latex", "prefill": False},
+    "q35_final": {"model": "qwen3.5:4b"},  # its MODELS entry
 }
 
 _SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿᵏⁱᵃᵇᶜᵈᵉᶠᵍʰʲˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ"

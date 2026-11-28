@@ -404,6 +404,79 @@ def test_marker_ink_flags_the_page(monkeypatch):  # item 8
     assert tr.lines[1].flag is None and tr.lines[2].flag is None
 
 
+# ---------------------------------------------------------------- several vision models
+
+
+def test_model_settings_table():
+    q = vision.model_settings("qwen3-vl:2b")
+    assert q["prompt"] == "unicode" and q["prefill"] is True and q["strips"] == 1 and q["num_predict"] == 1200
+    assert vision.model_settings("glm-ocr")["prompt"] == "ocr_text"
+    assert vision.PROMPTS["ocr_text"] == "Text Recognition:"  # GLM-OCR's own task prompt, word for word
+    assert vision.model_settings("glm-ocr")["width"] == 1200
+    assert vision.model_settings("glm-ocr:latest") == vision.model_settings("glm-ocr")
+    assert vision.model_settings("glm-ocr")["prefill"] is False
+    assert vision.model_settings("qwen3.5:4b")["prefill"] is False
+    # an unknown model gets the defaults: free-form prompt, no prefill, whole page
+    u = vision.model_settings("some-new-vlm:7b")
+    assert u == vision.DEFAULTS and u["prefill"] is False and u["strips"] == 1
+    for name, entry in vision.MODELS.items():  # every entry only uses known keys and known prompts
+        assert set(entry) <= set(vision.DEFAULTS), name
+        assert vision.model_settings(name)["prompt"] in vision.PROMPTS, name
+
+
+def test_default_model_is_unchanged():
+    import os
+
+    if not os.environ.get("MARGIN_VISION_MODEL"):
+        assert config.VISION_MODEL == "qwen3-vl:2b"
+
+
+def test_read_images_uses_the_models_own_settings(monkeypatch):
+    fake = FakeChat(["Base: $ T(1) = 1 $", "x = 1"])
+    monkeypatch.setattr(vision.llm, "chat", fake)
+    vision.read_images([page()], model="glm-ocr")
+    c = fake.calls[0]
+    assert c["model"] == "glm-ocr"
+    assert c["messages"] == [{"role": "user", "content": "Text Recognition:", "images": c["messages"][0]["images"]}]
+    # selected by config.VISION_MODEL when no model is given
+    monkeypatch.setattr(config, "VISION_MODEL", "qwen3-vl:2b")
+    vision.read_images([page()])
+    assert fake.calls[1]["model"] == "qwen3-vl:2b"
+    assert fake.calls[1]["messages"][-1] == {"role": "assistant", "content": vision.THINK_PREFILL}
+
+
+# Replies recorded from glm-ocr ("Text Recognition:") on the private test pages: LaTeX inside "$ ... $" with
+# spaces, and "L" in "LHS" read as \angle.
+GLM_HANOI = (
+    "Base: $ T(1) = 1 $ ($ \\angle H S $)\n$ 2^{1}-1 = 1 $ ($ \\angle R H S $)\n"
+    "Inductive: Assume $ T(k) = 2^{k}-1 $ for some $ k \\geq 1 $\nNow, $ T(k+1) = 2 T(k) + 1 $\n"
+    "$ = 2(2^{k}-1) + 1 $\n$ = 2 \\cdot 2^{k}-1 $\n$ = 2^{k+1}-1 $\nQ.E.D."
+)
+GLM_DST = (
+    "true: $ n^{2}+7 n=0 (n^{2}) $\n$ n^{2}, $ e.g: $ c=2 $ : $ 2 n^{2} \\geq n^{2}+7 n $\n"
+    "$ n (n-7) \\geq 0 $\n$ \\therefore n_{0} \\geq 7 \\rightarrow $ remember the notation\nalways uses $ \\geq $ ."
+)
+GLM_Q2 = (
+    "Base case: $n=1, 2HS=1$\n$nHS = \\frac{1}{2}(3.1^2-1) = \\frac{1}{2}(3-1) = 1$\nhence $2HS \\ge nHS$\n"
+    "Inductive step: Assume $T(k) \\ge \\frac{1}{2}(3k^2-k)$\n$T(k+1) = T(k) + (3(k+1)-2)$\n"
+    "$\\ge \\frac{1}{2}(3k^2-k) + 3k+1$"
+)
+
+
+def test_glm_ocr_replies_parse_to_lines():
+    assert parse_reply(GLM_HANOI) == [
+        "Base: T(1) = 1 ( ∠ H S )", "2¹−1 = 1 ( ∠ R H S )", "Inductive: Assume T(k) = 2ᵏ−1 for some k ≥ 1",
+        "Now, T(k+1) = 2 T(k) + 1", "= 2(2ᵏ−1) + 1", "= 2 · 2ᵏ−1", "= 2ᵏ⁺¹−1", "Q.E.D."]
+    assert parse_reply(GLM_DST) == [
+        "true: n²+7 n=0 (n²)", "n², e.g: c=2 : 2 n² ≥ n²+7 n", "n (n−7) ≥ 0", "∴ n₀ ≥ 7 → remember the notation",
+        "always uses ≥ ."]
+    assert parse_reply(GLM_Q2) == [
+        "Base case: n=1, 2HS=1", "nHS = ½(3.1²−1) = ½(3−1) = 1", "hence 2HS ≥ nHS",
+        "Inductive step: Assume T(k) ≥ ½(3k²−k)", "T(k+1) = T(k) + (3(k+1)−2)", "≥ ½(3k²−k) + 3k+1"]
+    # nothing in these replies is left unconverted
+    assert all(not notes for t, notes in vision.parse_reply_detailed(GLM_HANOI + "\n" + GLM_DST + "\n" + GLM_Q2))
+
+
 # ---------------------------------------------------------------- the private test set and the real model
 
 

@@ -82,16 +82,46 @@ LINES_SCHEMA = {
     },
     "required": ["lines"],
 }
+# OCR-specialised models take a fixed task prompt and ignore free-form instructions.
+PROMPTS["ocr_text"] = "Text Recognition:"
+PROMPTS["ocr_formula"] = "Formula Recognition:"
 DEFAULT_PROMPT = "unicode"  # best of latex / unicode / json on the three-proof comparison
 
-# Settings chosen by the evaluation (see the report on branch feat/vision); keyword arguments override them.
+# Settings for a model that is not in MODELS. Keyword arguments to read_images override any of them.
 DEFAULTS = {
-    "width": 800,  # resize so the image is at most this wide (px); image tokens grow with the area
+    "prompt": DEFAULT_PROMPT,  # a key of PROMPTS (or the prompt text itself)
+    "prefill": False,  # end with an assistant turn holding an empty <think> block (for thinking-only models)
+    "reply": "text",  # what the model writes: "latex" or "text" (Unicode). Informational: the parser handles
+    #                   both, converting any LaTeX it finds.
+    "width": 800,  # resize so the image is at most this wide (px)
     "max_height": 1400,  # and at most this tall; a tall page is scaled down further
     "strips": 1,  # 1 = whole page in one call; n > 1 = cut into n horizontal strips at blank rows
     "grey": True,  # greyscale + autocontrast (coloured ink becomes dark grey)
     "num_predict": 1200,  # hard cap on reply tokens per call (a 20-line page is ~600)
 }
+
+# Per-model settings, chosen by the evaluation on the private test set (see the reports on branch feat/vision).
+# Keys are Ollama model names; a name without a tag also matches "<name>:latest".
+MODELS: dict[str, dict] = {
+    # Qwen3-VL-2B-Thinking: ignores "think": false, so the empty think block is prefilled.
+    "qwen3-vl:2b": {"prompt": "unicode", "prefill": True, "reply": "latex"},
+    # GLM-OCR (0.9B, F16): an OCR model with a fixed task prompt; not a thinking model. Writes LaTeX in $ ... $.
+    # 1200 px wide reads better than 800 (its image tokens grow with the area: ~2x the time); strips were worse.
+    "glm-ocr": {"prompt": "ocr_text", "prefill": False, "reply": "latex", "width": 1200, "max_height": 2000},
+    # Qwen3.5-4B: hybrid thinking model that honours "think": false (llm.chat always sends it): no prefill.
+    "qwen3.5:4b": {"prompt": "unicode", "prefill": False, "reply": "text"},
+}
+
+
+def model_settings(model: str | None = None) -> dict:
+    """The settings for `model` (default: config.VISION_MODEL): its MODELS entry over DEFAULTS."""
+    name = (model or config.VISION_MODEL).strip()
+    entry = MODELS.get(name)
+    if entry is None and name.endswith(":latest"):
+        entry = MODELS.get(name[: -len(":latest")])
+    if entry is None and ":" not in name:
+        entry = MODELS.get(name + ":latest")
+    return {**DEFAULTS, **(entry or {})}
 
 # ---------------------------------------------------------------- preprocessing
 
@@ -198,6 +228,7 @@ _SYMBOLS = {
     r"\neg": "¬", r"\lnot": "¬", r"\land": "∧", r"\wedge": "∧", r"\lor": "∨", r"\vee": "∨",
     r"\therefore": "∴", r"\because": "∵", r"\implies": "⇒", r"\Rightarrow": "⇒", r"\rightarrow": "→",
     r"\to": "→", r"\Leftrightarrow": "⇔", r"\iff": "⇔", r"\leftarrow": "←", r"\Leftarrow": "⇐", r"\mapsto": "↦",
+    r"\angle": "∠", r"\triangle": "△", r"\square": "□",
     r"\infty": "∞", r"\sum": "Σ", r"\prod": "Π", r"\partial": "∂", r"\int": "∫",
     r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\Gamma": "Γ", r"\delta": "δ", r"\Delta": "Δ",
     r"\epsilon": "ε", r"\varepsilon": "ε", r"\zeta": "ζ", r"\eta": "η", r"\theta": "θ", r"\Theta": "Θ",
@@ -694,15 +725,17 @@ def colour_note(im: Image.Image) -> str | None:
 # ---------------------------------------------------------------- the agent
 
 
-def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str, structured: bool) -> llm.LLMReply:
+def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str, structured: bool,
+         model: str | None = None, prefill: bool = True) -> llm.LLMReply:
     messages = [
         # Images go on the user turn directly: llm.chat's `images=` would attach them to the last message,
-        # which here is the assistant prefill.
+        # which may be the assistant prefill.
         {"role": "user", "content": prompt, "images": [base64.b64encode(png).decode()]},
-        {"role": "assistant", "content": THINK_PREFILL},
     ]
+    if prefill:
+        messages.append({"role": "assistant", "content": THINK_PREFILL})
     return llm.chat(
-        config.VISION_MODEL,
+        model or config.VISION_MODEL,
         messages,
         role="vision",
         options={"num_predict": num_predict},
@@ -720,15 +753,21 @@ def read_images(
     strips: int | None = None,
     grey: bool | None = None,
     num_predict: int | None = None,
+    prefill: bool | None = None,
+    model: str | None = None,
 ) -> Transcription:
-    """Transcribe one proof from one or more page images (PNG or JPEG bytes), in order."""
+    """Transcribe one proof from one or more page images (PNG or JPEG bytes), in order.
+
+    The model is `model` or config.VISION_MODEL; its settings come from `model_settings`, and any keyword
+    argument given here overrides them."""
     start = time.perf_counter()
-    opt = {**DEFAULTS}
+    model = model or config.VISION_MODEL
+    opt = model_settings(model)
     for k, v in (("width", width), ("max_height", max_height), ("strips", strips), ("grey", grey),
-                 ("num_predict", num_predict)):
+                 ("num_predict", num_predict), ("prompt", prompt), ("prefill", prefill)):
         if v is not None:
             opt[k] = v
-    prompt = prompt or DEFAULT_PROMPT
+    prompt = opt["prompt"]
     text_prompt = PROMPTS.get(prompt, prompt)  # a name from PROMPTS, or the prompt text itself
     structured = prompt == "json"
 
@@ -758,7 +797,8 @@ def read_images(
         if p in failed:
             continue
         try:
-            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured)
+            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured,
+                         model=model, prefill=opt["prefill"])
         except Exception:  # model server down, timeout, ...
             failed.add(p)
             continue
