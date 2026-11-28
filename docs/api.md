@@ -4,7 +4,19 @@ The backend runs at `http://localhost:8000` (CORS allows `http://localhost:5173`
 stated. Any change to the format goes into this file and `frontend/mocks/` first, then the code.
 
 Sample responses: `frontend/mocks/api/`, one file per response, all telling one story (the demo proof; see
-"The demo story" at the end). `frontend/mocks/week3_proof.json` is the `POST /check` response.
+"The demo story" at the end). `frontend/mocks/week3_proof.json` is the `POST /check` response. They are real
+responses of the real backend, written by `backend/tools/make_mocks.py` (re-run it after any change to the
+format: `cd backend && MARGIN_LEAN_DIR=<repo>/lean .venv/bin/python tools/make_mocks.py`, about a minute).
+
+### Timings to expect (one CPU-only laptop, measured)
+
+| Stage | Time |
+| --- | --- |
+| Reading a photo (`reading`) | about 45 s per page once the vision model is loaded, plus about 18 s to load it. |
+| Formalising (`formalising`) | instant for a proof in the golden store (`MARGIN_GOLDEN=1`); live, 1 to 4 minutes (8-line proof: 48 s, then 86 s for the retry of 2 lines). |
+| Checking (`checking`) | 15 to 70 s (2 to 3 Lean runs; 21 s for the demo proof), plus about 25 s if Lean is cold. The server warms Lean up when it starts: see `/health`. |
+| First hint on a line | instant with template hints (`MARGIN_HINTS=template`); with the model, 20 to 150 s (42 s measured). Later hints are instant. |
+| Everything else | well under a second. |
 
 ## Overview
 
@@ -94,7 +106,7 @@ The frontend can replace its whole copy of the session with each response.
 | `result` | `null` until the check is done. Then the check result (see "Check result"). |
 | `escalations` | Escalation offers and their progress, oldest first. See "Escalation". |
 | `progress` | While a run is going (or queued): the latest event (same shape as a server-sent event). `null` when idle. Lets the UI poll instead of streaming. **It can already be an object in the response to `POST /sessions` (photo) and `POST /lines`**, because the run starts at once. |
-| `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. The clock starts when the run actually starts (a run queued behind another proof shows `seconds_used: 0`). Only the agent actions (`read`, `formalise`, `reformalise`, `golden`, `check`) count; updating memory and making TA offers are bookkeeping and always run. |
+| `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. The clock starts when the run actually starts (a run queued behind another proof shows `seconds_used: 0`). Only the agent actions (`read`, `formalise`, `reformalise`, `golden`, `check`) count; updating memory and making TA offers are bookkeeping and always run. The defaults are 12 actions and 600 s: a formalise may use all but the last 120 s (kept for the check), so a 3-minute formalise with a repair fits; the one retry of untranslated lines starts only with at least 240 s left. |
 
 ### Session states
 
@@ -184,7 +196,12 @@ Each line is checked assuming the lines before it hold, so one mistake does not 
 is only as good as line K, not as a plain tick. Wording: "A valid step, but it rests on line 5, which has a
 problem." (the `reason` already says this). Suggested look: the verified colour, muted, with a link to line K.
 
-Hints are offered for `false`, `missing_condition` and `not_justified` lines only.
+Hints are offered for `false`, `missing_condition` and `not_justified` lines, and for a `verified` line with a
+non-empty `depends_on` (the hints point at the line it rests on). No hints for a plainly `verified` line,
+`assumption`, `note`, `unreadable` or `translation_failed`.
+
+Reasons are written for display: conditions use ≥ and ≠ (e.g. "This only holds when n ≥ 3. For example it fails
+at n = 2: left side is 1, right side is 0."), while `passes_with` keeps the ASCII grammar (`"n >= 3"`).
 
 ### status
 
@@ -336,12 +353,16 @@ Mock: `post_lines.json`.
 ### POST /sessions/{id}/steps/{n}/hint
 
 Reveal the next hint for line `n`. **Frontend calls it** when the student presses "Give me a hint" (and
-"Another hint"). The first call writes the 3-hint ladder (a few seconds with the model); later calls are instant.
+"Another hint"). The first call writes the 3-hint ladder: instant with template hints, 20 to 150 s with the
+model (the request stays open that long); later calls are instant. While the ladder is being written the
+session's `progress` is the tutor's event ("Writing hints for this line...") and `GET /events` streams it
+(`tutor` `start`, `heartbeat`s, `end`, then `finished`), so show a spinner on that line. Other requests, on this
+session and others, are not held up.
 
 Body: none. → `200` Session; `result.steps[n-1].hints` has one more hint.
 
-Errors: `404` no such line; `409` session not `done`, the line has no hints (not `false`/`missing_condition`/
-`not_justified`), or all 3 are already shown.
+Errors: `404` no such line; `409` session not `done`, the line has no hints (see "Step": plainly verified,
+assumption, note, unreadable, translation_failed), all 3 are already shown, or the proof is being re-checked.
 
 Mocks: `post_hint_1.json`, `post_hint_2.json`, `post_hint_3.json`.
 
@@ -499,7 +520,7 @@ outcome) and every agent action the student or TA caused. **Frontend calls it** 
 | `outcome` | `ok`, `fallback` (a deterministic fallback was used), `error` (failed; the session shows a safe message), `timeout`, `skipped`. |
 | `source` | Where the answer came from: `model`, `template`, `golden`, `fallback`, `code`, or `null`. |
 | `seconds`, `model_calls`, `tokens`, `retries`, `critic_rejections`, `cache_hits`, `lean_runs` | Cost of the action. `retries` = extra model calls inside the agent (e.g. Lean repairs). |
-| `message` | One line on the result, for the panel. Safe to show: on a failure it names the kind and the error class (e.g. `"error: NotImplementedError"`, `"timeout: TimeoutError"`), never the error text, Lean output or a stack trace. The raw text is kept only in the backend's own `runlog.jsonl`. |
+| `message` | One line on the result, for the panel. Safe to show: on a failure it names the kind and the error class (e.g. `"error: NotImplementedError"`, `"timeout: TimeoutError"`), never the error text, Lean output or a stack trace. The raw text is kept only in the backend's own `runlog.jsonl`. A `formalise` entry starts with "golden hit:" when the Lean agent answered from the golden store (no model call); a `golden` entry ("golden fallback: ...") means the supervisor used the store after the Lean agent failed. A `hint` entry written by the model names the critic's rejections by category only (e.g. "1 critic rejection(s): attempt 1: new_maths"), never the rejected hints, which may contain the fix. |
 
 `totals` sums the entries per agent; its keys are agent names (`vision`, `lean`, `checker`, `memory`, `tutor`,
 `escalation`), present only for agents that ran. Mock: `get_session_log.json`.
@@ -536,21 +557,36 @@ confirmation). **Frontend calls it** only for a quick check or a demo fallback; 
 {"lines": ["...", "..."], "context": "...", "claim": "...", "student_id": "local"}
 ```
 → `200` Check result (see above) plus `"session_id"`, so hints and escalation work on it afterwards.
-Takes as long as the whole check (1 to 4 minutes). `503` with a safe message if the check could not be done.
+Takes as long as the whole check: about 20 s for a proof in the golden store, several minutes live (see "Timings
+to expect"). `503` with a safe message if the check could not be done.
 
 Mock: `frontend/mocks/week3_proof.json`.
 
 ### GET /health
 
-`{"ok": true, "model_url": "..."}`. For checking the backend is up.
+```json
+{"ok": true, "model_url": "http://172.17.0.1:11434", "lean_warm": true, "warm_up_seconds": 3.4,
+ "golden": true, "hints_mode": "template"}
+```
+For checking the backend is up. `lean_warm`: `false` while the server is warming Lean up after starting (the
+first check is about 25 s slower until it is `true`), `true` once done, `null` if no warm-up was run.
+`golden` and `hints_mode` say how the server was started (`MARGIN_GOLDEN`, `MARGIN_HINTS`).
 
 ---
 
 ## The demo story (what the mocks show)
 
+The mocks are the real responses of one run of the real backend (`backend/tools/make_mocks.py`: golden demo proof,
+template hints, the real checker, tutor and escalation). That run types the lines rather than reading a photo, so
+four things are made by hand from real responses: `post_sessions_photo.json` and `get_session_reading.json` (the
+typed session put in the `reading` state, with no lines yet and a progress event); the one flagged line in
+`get_session_awaiting_confirmation.json` (line 3, added by hand); and `get_session_failed.json` (the confirmed
+session with the check-failed message). Every session mock says `"source": "photo"` to tell the photo story. Ids,
+times and the run log's seconds are from the real run.
+
 1. `POST /sessions` with a photo → `post_sessions_photo.json` (`reading`), `get_session_reading.json`.
 2. → `get_session_awaiting_confirmation.json`: 8 lines; line 3 is flagged (read as `T(n)` where the lines
-   around it use `T(n+1)`).
+   around it use `T(n+1)`; this flag is added by hand, see above).
 3. The student fixes line 3 and confirms: `POST /lines` → `post_lines.json` (`formalising`), then
    `get_session_checking.json`, then `get_session_done.json`: line 5 `missing_condition` (`n >= 3`,
    counterexample at `n = 2`), line 6 `verified` with `depends_on: [5]`, `proved_under: ["n >= 3"]`.

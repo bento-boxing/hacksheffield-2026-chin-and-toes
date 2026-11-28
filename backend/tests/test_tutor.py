@@ -153,8 +153,6 @@ def test_practice_questions():
 # ------------------------------------------------------------------ the critic accepts
 
 
-@pytest.mark.xfail(strict=False, reason="the mock's hints are still hand-written; they are regenerated "
-                   "from the real tutor when all parts are integrated")
 def test_mock_hints_pass_the_critic():
     m = mock()
     s5 = step(m, 5)

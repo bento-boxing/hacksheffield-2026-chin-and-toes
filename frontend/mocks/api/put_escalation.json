@@ -1,18 +1,18 @@
 {
-  "id": "e-7b21d0aa",
-  "session_id": "s-3f9a2c1e",
+  "id": "e-f66b225e",
+  "session_id": "s-a26a0f8a",
   "step": 5,
   "trigger": "hints_exhausted",
   "status": "opened",
   "student_message": "",
   "draft": {
     "subject": "Stuck on line 5 of my proof",
-    "body": "Hi,\n\nI'm working on a proof of T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nI checked my proof with margin, a tool that checks proofs line by line, and I'd like your opinion on line 5:\n\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nWhat margin said:\n- It read the line as: For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis\n- Its verdict: the line only holds when n ≥ 3.\n- A case where it says the line fails: n = 2: left side is 1, right side is 0\n- Overall, it says my proof only goes through when n ≥ 3.\n\nI've worked through all 3 of margin's hints for this line and I'm still stuck. The hints were:\n  1. Check the range of k for which you are allowed to use the induction hypothesis.\n  2. The hypothesis needs k ≥ 2. What is k = ⌈(n+1)/3⌉ when n = 2?\n  3. When n = 2 you get k = 1, and T(1) = 1 is bigger than 2 log₂ 1 = 0. Which values of n does your inductive step really cover?\n\nCould you point me in the right direction on line 5? I'd rather not have the full answer, just where I'm going wrong.\n\nMy working as I wrote it, line 5 marked:\n    1. Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.\n    2. Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.\n    3. Then T(n+1) = T(⌈(n+1)/3⌉) + 1.\n    4. Put k = ⌈(n+1)/3⌉. Then k ≤ n.\n  → 5. By the induction hypothesis, T(k) ≤ 2 log₂ k.\n    6. Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.\n    7. 2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).\n    8. So T(n+1) ≤ 2 log₂(n+1), which completes the induction.\n\nThanks,\nSam"
+    "body": "Hi,\n\nI'm working on a proof of T(n) ≤ 2 log₂ n for all n ≥ 2, where T(1) = 1, T(n) = T(⌈n/3⌉) + 1.\n\nI checked my proof with margin, a tool that checks proofs line by line, and I'd like your opinion on line 5:\n\n    By the induction hypothesis, T(k) ≤ 2 log₂ k.\n\nWhat margin said:\n- It read the line as: T(k) ≤ 2 log₂ k for k = ⌈(n+1)/3⌉, by the induction hypothesis\n- Its verdict: the line only holds when n ≥ 3.\n- A case where it says the line fails: n = 2: left side is 1, right side is 0\n- Overall, it says my proof only goes through when n ≥ 3.\n\nI've worked through all 3 of margin's hints for this line and I'm still stuck. The hints were:\n  1. Line 5 uses your induction hypothesis from line 2. Look closely at which values that hypothesis covers.\n  2. Line 2 says: “Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.” Is the value you use it at on line 5 inside that range for every n your proof allows?\n  3. Try n = 2: the left side of line 5 is 1 but the right side is 0. So line 5 only holds when n ≥ 3. Which values of n does your argument really cover, and what is left over?\n\nCould you point me in the right direction on line 5? I'd rather not have the full answer, just where I'm going wrong.\n\nMy working as I wrote it, line 5 marked:\n    1. Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.\n    2. Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.\n    3. Then T(n+1) = T(⌈(n+1)/3⌉) + 1.\n    4. Put k = ⌈(n+1)/3⌉. Then k ≤ n.\n  → 5. By the induction hypothesis, T(k) ≤ 2 log₂ k.\n    6. Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.\n    7. 2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).\n    8. So T(n+1) ≤ 2 log₂(n+1), which completes the induction.\n\nThanks,\nSam"
   },
   "to": "ta-fc2@example.ac.uk",
   "mailto": null,
   "eml": null,
   "ta_note": null,
-  "created_at": "2026-11-29T09:21:40Z",
-  "updated_at": "2026-11-29T09:23:10Z"
+  "created_at": "2026-11-28T20:27:57Z",
+  "updated_at": "2026-11-28T20:27:57Z"
 }

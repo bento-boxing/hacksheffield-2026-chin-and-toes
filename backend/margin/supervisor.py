@@ -22,7 +22,9 @@ session's action lock (`actions:<sid>`); re-confirming lines takes the same lock
 an earlier run, or while the session was not `done`, is refused with 409 inside the write.
 """
 
+import contextlib
 import email.policy
+import inspect
 import json
 import os
 import re
@@ -46,12 +48,35 @@ MAX_ACTIONS = int(os.environ.get("MARGIN_MAX_ACTIONS", "12"))
 MAX_SECONDS = float(os.environ.get("MARGIN_RUN_SECONDS", "600"))
 HEARTBEAT_SECONDS = 3.0
 MAX_TURNS = 30  # hard stop for the loop itself, independent of the budget
-# Time kept back from a formalise call so a golden fallback and the check still fit in the budget.
-CHECK_RESERVE_FRACTION = 0.15
+# Time kept back from a formalise call so a golden fallback and the check still fit in the budget. A real check
+# is 2 to 3 Lean runs: about 16 s quiet, 30 to 70 s under load, plus about 25 s if Lean is cold.
+CHECK_RESERVE_SECONDS = 120.0
+CHECK_RESERVE_FRACTION = 0.2  # of the budget, if that is smaller (short test budgets)
+# A reformalise is one model call for a few lines plus one compile check; only start it with this much time left
+# on top of the check reserve.
+REFORMALISE_MIN_SECONDS = 120.0
 ACTION_LABEL = {"read": "read_images", "formalise": "formalise", "reformalise": "formalise(only_steps)",
                 "golden": "golden_lookup", "check": "check_proof", "remember": "classify_mistake",
                 "offer_escalation": "should_escalate"}
-HINTABLE = ("false", "missing_condition", "not_justified")
+HINTABLE = ("false", "missing_condition", "not_justified")  # plus "verified" with depends_on: see hintable()
+
+
+def hintable(step: StepResult) -> bool:
+    """The steps the tutor writes hints for (tutor.make_hints raises ValueError for the others)."""
+    return step.status in HINTABLE or (step.status == "verified" and bool(step.depends_on))
+
+
+def check_reserve(seconds_max: float) -> float:
+    return min(CHECK_RESERVE_SECONDS, CHECK_RESERVE_FRACTION * seconds_max)
+
+
+def accepts(fn: Callable, name: str) -> bool:
+    """Does `fn` take keyword `name`? (The real agents take extras such as `trace`; fakes may not.)"""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 AUTO_ESCALATE = ("not_justified", "translation_failed")
 TRIGGERS = set(get_args(EscalationTrigger))
 
@@ -178,6 +203,7 @@ class Agents:
     ta_view: Callable  # escalation.ta_view(proof, step) -> TAView
     apply_override: Callable  # escalation.apply_override(proof, step, note) -> CheckResult
     golden: Callable = golden_lookup  # supervisor's own safety net: lines -> ProofSpec | None
+    warm_up: Callable | None = None  # checker.warm_up() -> seconds: one trivial Lean run so the first check is warm
 
     @classmethod
     def real(cls) -> "Agents":
@@ -197,6 +223,7 @@ class Agents:
             handoff=escalation.handoff,
             ta_view=escalation.ta_view,
             apply_override=escalation.apply_override,
+            warm_up=checker.warm_up,
         )
 
 
@@ -224,6 +251,10 @@ class Observation:
     actions_max: int
     seconds_used: float
     seconds_max: float
+
+    @property
+    def seconds_left(self) -> float:
+        return max(0.0, self.seconds_max - self.seconds_used)
 
     @property
     def budget_left(self) -> bool:
@@ -311,10 +342,13 @@ def plan(o: Observation) -> Decision:
         return Decision("golden", "the Lean agent gave its fallback (model unusable): try the stored formalisation",
                         "lean")
     if (o.untranslated or o.binders_bad) and not o.reformalised:
-        if o.actions_used + 2 <= o.actions_max:  # keep one action for the check itself
+        # keep one action and the check's time for the check itself
+        if (o.actions_used + 2 <= o.actions_max
+                and o.seconds_left >= REFORMALISE_MIN_SECONDS + check_reserve(o.seconds_max)):
             n = "the binders" if o.binders_bad else f"{len(o.untranslated)} step(s) {o.untranslated}"
             return Decision("reformalise", f"{n} could not be translated, not retried yet, and the budget allows "
                                            "one retry", "lean")
+        # otherwise fall through: check now; those steps become translation_failed (and get a TA offer)
     if o.check_failures >= 2:
         return Decision("fail", "the checker failed twice")
     if o.check_failures == 1:
@@ -432,6 +466,9 @@ class Supervisor:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="supervisor")  # one run at a time
         self._active: dict[str, Future] = {}
         self._active_lock = threading.Lock()
+        self._acting: dict[str, int] = {}  # sid -> student/TA agent calls in progress (a model hint can take minutes)
+        self.lean_warm: bool | None = None  # None: no warm-up was asked for; False: running; True: done
+        self.warm_up_seconds: float | None = None
 
     # ------------------------------------------------------------ runs
 
@@ -448,6 +485,46 @@ class Supervisor:
             f = self._executor.submit(self._run_safely, sid)
             self._active[sid] = f
             return f
+
+    def is_active(self, sid: str) -> bool:
+        """A supervisor run, or an agent call the student or TA caused (hints, a draft), is in progress."""
+        if self.is_running(sid):
+            return True
+        with self._active_lock:
+            return self._acting.get(sid, 0) > 0
+
+    @contextlib.contextmanager
+    def acting(self, sid: str, state: str):
+        """Around a student/TA-triggered agent call: the stream and `progress` show it like a run, in a window
+        of its own, closed by one `finished` event."""
+        with self._active_lock:
+            first = self._acting.get(sid, 0) == 0
+            self._acting[sid] = self._acting.get(sid, 0) + 1
+        if first:
+            self.events.new_run(sid)
+        try:
+            yield
+        finally:
+            with self._active_lock:
+                self._acting[sid] -= 1
+                last = self._acting[sid] == 0
+            if last:
+                self.events.emit(sid, state, "supervisor", "finished", "Done.")
+
+    def warm(self) -> None:
+        """Warm Lean up in the background (server start), so the first check does not pay about 25 s."""
+        if self.agents.warm_up is None:
+            return
+        self.lean_warm = False
+
+        def go() -> None:
+            try:
+                self.warm_up_seconds = round(float(self.agents.warm_up()), 1)
+                self.lean_warm = True
+            except Exception:  # noqa: BLE001 - a failed warm-up only means the first check is slower
+                self.lean_warm = False
+
+        threading.Thread(target=go, name="lean-warm-up", daemon=True).start()
 
     def wait(self, sid: str, timeout: float | None = None) -> None:
         with self._active_lock:
@@ -673,29 +750,67 @@ class Supervisor:
 
     @staticmethod
     def _formalise_timeout(s: Session, remaining: float) -> float:
-        reserve = min(120.0, CHECK_RESERVE_FRACTION * s.budget.seconds_max)
-        return max(1.0, remaining - reserve)
+        return max(1.0, remaining - check_reserve(s.budget.seconds_max))
+
+    @staticmethod
+    def _trace_summary(trace: list[dict]) -> tuple[int, str, str]:
+        """(Lean runs, a safe one-line summary, the raw trace for the JSONL file) from the Lean agent's trace."""
+        events = [e.get("event") for e in trace if isinstance(e, dict)]
+        lean_runs = events.count("lean_run")
+        notes = []
+        if "golden_hit" in events:
+            notes.append("golden hit")
+        if events.count("model_call"):
+            notes.append(f"{events.count('model_call')} model call(s)")
+        if events.count("model_error"):
+            notes.append(f"{events.count('model_error')} model error(s)")
+        if lean_runs:
+            notes.append(f"{lean_runs} compile check(s)")
+        if "compile_errors" in events:
+            notes.append("repair needed")
+        if "unfaithful" in events:
+            notes.append("unfaithful lines re-sent")
+        try:
+            raw = json.dumps(trace, ensure_ascii=False, default=str)[:4000]
+        except (TypeError, ValueError):
+            raw = ""
+        return lean_runs, ", ".join(notes), raw
+
+    def _formalise_call(self, s: Session, remaining: float, progress: str, **kw) -> tuple[CallResult, list]:
+        trace: list = []
+        if accepts(self.agents.formalise, "trace"):
+            kw["trace"] = trace
+        r = self.call(s.id, "lean", "formalise", self.agents.formalise, s.lines, s.context, s.claim,
+                      timeout=self._formalise_timeout(s, remaining), state=s.state, progress=progress,
+                      expect=ProofSpec, **kw)
+        return r, trace
 
     def _do_formalise(self, s: Session, remaining: float) -> dict:
-        r = self.call(s.id, "lean", "formalise", self.agents.formalise, s.lines, s.context, s.claim,
-                      timeout=self._formalise_timeout(s, remaining), state=s.state, progress=PROGRESS["formalise"],
-                      expect=ProofSpec)
+        r, trace = self._formalise_call(s, remaining, PROGRESS["formalise"])
         spec = self._valid_spec(r.value, s, r)
         problems = self._store_spec(s, spec)
+        lean_runs, notes, raw = self._trace_summary(trace)
+        if spec.source == "golden":  # MARGIN_GOLDEN: the Lean agent answered from the stored formalisation
+            message = "golden hit: the stored formalisation of these lines was used, no model call; "
+        else:
+            message = ""
+        message += self._spec_message(spec, problems) + (f" ({notes})" if notes else "")
         return dict(action=f"formalise({len(s.lines)} lines)", source=spec.source, seconds=r.seconds, stats=r.stats,
                     retries=max(0, spec.attempts - 1), outcome="fallback" if spec.source == "fallback" else "ok",
-                    message=self._spec_message(spec, problems))
+                    lean_runs=lean_runs, message=message, raw=raw)
 
     def _do_reformalise(self, s: Session, remaining: float) -> dict:
         o = observe(s)
         only = None if o.binders_bad else o.untranslated
-        r = self.call(s.id, "lean", "formalise", self.agents.formalise, s.lines, s.context, s.claim,
-                      only_steps=only, previous=s.spec, timeout=self._formalise_timeout(s, remaining), state=s.state,
-                      progress=PROGRESS["reformalise"], expect=ProofSpec)
+        r, trace = self._formalise_call(s, remaining, PROGRESS["reformalise"], only_steps=only, previous=s.spec)
         spec = self._valid_spec(r.value, s, r)
         problems = self._store_spec(s, spec, reformalised=True)
+        lean_runs, notes, raw = self._trace_summary(trace)
+        fixed = [n for n in o.untranslated if (st := next((x for x in spec.steps if x.step == n), None)) and st.lean]
         return dict(action=f"formalise(only_steps={only})", source=spec.source, seconds=r.seconds, stats=r.stats,
-                    retries=max(0, spec.attempts - 1), message=self._spec_message(spec, problems))
+                    retries=max(0, spec.attempts - (s.spec.attempts if s.spec else 0) - 1), lean_runs=lean_runs,
+                    message=f"{len(fixed)} of {len(o.untranslated)} retried step(s) now translated; "
+                            + self._spec_message(spec, problems) + (f" ({notes})" if notes else ""), raw=raw)
 
     def _do_golden(self, s: Session, remaining: float) -> dict:
         r = self.call(s.id, "lean", "golden", self.agents.golden, s.lines, timeout=min(remaining, 30),
@@ -711,7 +826,7 @@ class Supervisor:
         spec = self._valid_spec(spec, s, r).model_copy(update={"source": "golden"})
         self._store_spec(s, spec, golden_tried=True, formalise_failed=False, reformalised=True, message="")
         return dict(action="golden_lookup", source="golden", seconds=r.seconds, outcome="fallback",
-                    message="stored formalisation used")
+                    message="golden fallback: the stored formalisation of these lines was used instead")
 
     def _do_check(self, s: Session, remaining: float) -> dict:
         store.mutate(s.id, lambda x: setattr(x, "state", "checking"))
@@ -817,7 +932,7 @@ class Supervisor:
     # ------------------------------------------------------------ student and TA actions
 
     def progress(self, sid: str) -> dict | None:
-        if not self.is_running(sid):
+        if not self.is_active(sid):
             return None
         return self.events.latest(sid)
 
@@ -936,7 +1051,7 @@ class Supervisor:
                 s = self.load(sid)
                 self._require_done(s)
                 st = self._require_step(s, n)
-                if st.status not in HINTABLE:
+                if not hintable(st):
                     raise ApiError(409, "There are no hints for this line.")
                 shown = len(st.hints)
                 if shown >= 3:
@@ -945,22 +1060,36 @@ class Supervisor:
             entry: dict = dict(by="student", decision="hint",
                                observed=f"hint requested on line {n} ({st.status}), {shown} of 3 revealed")
             if ladder is None:
+                # Memory first: the mistake was classified and counted after the check (the `remember` turn), so
+                # the profile the tutor adapts to already includes this line; ladders_started is counted after.
                 profile = store.load_profile(s.student_id)
+                included = bool(st.detail.mistake_type) and st.detail.mistake_type in s.counted_mistakes
+                kw: dict = {}
+                trace: list = []
+                if accepts(self.agents.make_hints, "profile_includes_this_step"):
+                    kw["profile_includes_this_step"] = included
+                if accepts(self.agents.make_hints, "trace"):
+                    kw["trace"] = trace
                 entry.update(agent="tutor", action=f"make_hints(step {n})",
                              why="first hint request on this line: write the ladder")
                 try:
-                    r = self.call(sid, "tutor", "make_hints", self.agents.make_hints, st, result, profile,
-                                  timeout=self.agent_timeout, state=s.state, progress=PROGRESS["tutor"],
-                                  expect=HintLadder)
+                    with self.acting(sid, s.state):
+                        r = self.call(sid, "tutor", "make_hints", self.agents.make_hints, st, result, profile,
+                                      timeout=self.agent_timeout, state=s.state, progress=PROGRESS["tutor"],
+                                      expect=HintLadder, **kw)
                     ladder = r.value
                     if len(ladder.hints) != 3 or not all(h.strip() for h in ladder.hints):
                         raise AgentFailed("invalid", ValueError(f"ladder has {len(ladder.hints)} usable hints"),
                                           r.seconds, r.stats)
+                    rejected = self._critic_summary(trace)
                     entry.update(source=ladder.source, seconds=r.seconds, stats=r.stats,
                                  critic_rejections=ladder.critic_rejections,
                                  message=f"ladder written ({ladder.source}, {ladder.critic_rejections} critic "
-                                         f"rejection(s)); hint 1 revealed")
+                                         f"rejection(s){': ' + rejected if rejected else ''}); hint 1 revealed",
+                                 raw=json.dumps(trace, ensure_ascii=False, default=str)[:4000] if trace else None)
                 except AgentFailed as f:
+                    if f.kind == "error" and isinstance(f.error, ValueError):
+                        raise ApiError(409, "There are no hints for this line.") from None  # the tutor's rule
                     ladder = fallback_ladder(st)
                     entry.update(source="fallback", outcome="fallback", seconds=f.seconds, stats=f.stats,
                                  message=f"tutor {f.summary()}; fallback ladder used; hint 1 revealed", raw=f.raw())
@@ -981,6 +1110,16 @@ class Supervisor:
                 memory.note_hint(s.student_id, first_on_step=shown == 0)
                 self._log(sid, **entry)
                 return s
+
+    @staticmethod
+    def _critic_summary(trace: list) -> str:
+        """Why the critic rejected the model's ladders, as the critic's own category labels (e.g. "fix", "new_maths",
+        "shape"): safe for the panel, since the rejected hints themselves may contain the fix."""
+        out = []
+        for i, e in enumerate(x for x in trace if isinstance(x, dict) and x.get("problems")):
+            kinds = sorted({str(pr).split(":", 1)[0].strip() for pr in e["problems"]})
+            out.append(f"attempt {e.get('attempt', i + 1)}: {', '.join(kinds)}")
+        return "; ".join(out)
 
     def stuck(self, sid: str, n: int) -> Session:
         return self._escalation_request(sid, n, disputed=False, message="")
@@ -1043,9 +1182,10 @@ class Supervisor:
             try:
                 # The title defaults to the claim; pass it only when it is a real name, or the email says it twice.
                 title = s.title if s.title.strip() != s.claim.strip() else ""
-                r = self.call(sid, "escalation", "draft_email", self.agents.draft_email, esc, s.result, title,
-                              claim=s.claim, context=s.context, timeout=self.agent_timeout, state=s.state,
-                              expect=EmailDraft)
+                with self.acting(sid, s.state):  # the model polish (MARGIN_TA_EMAIL_MODE=model) can take a while
+                    r = self.call(sid, "escalation", "draft_email", self.agents.draft_email, esc, s.result, title,
+                                  claim=s.claim, context=s.context, timeout=self.agent_timeout, state=s.state,
+                                  expect=EmailDraft)
                 draft = r.value
                 if not draft.body.strip():
                     raise AgentFailed("invalid", ValueError("empty draft"), r.seconds, r.stats)

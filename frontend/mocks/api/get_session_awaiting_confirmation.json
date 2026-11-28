@@ -1,5 +1,5 @@
 {
-  "session_id": "s-3f9a2c1e",
+  "session_id": "s-a26a0f8a",
   "student_id": "local",
   "state": "awaiting_confirmation",
   "message": "",
@@ -69,11 +69,11 @@
   "escalations": [],
   "progress": null,
   "budget": {
-    "actions_used": 1,
+    "actions_used": 0,
     "actions_max": 12,
-    "seconds_used": 48.6,
-    "seconds_max": 600
+    "seconds_used": 0.0,
+    "seconds_max": 600.0
   },
-  "created_at": "2026-11-29T09:14:02Z",
-  "updated_at": "2026-11-29T09:14:51Z"
+  "created_at": "2026-11-28T20:27:37Z",
+  "updated_at": "2026-11-28T20:27:37Z"
 }

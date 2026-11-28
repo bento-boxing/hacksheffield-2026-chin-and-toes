@@ -4,6 +4,7 @@ HTTP layer only: every decision is in margin/supervisor.py. Contract: docs/api.m
 """
 
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from margin import store
+from margin import config, store
 from margin.supervisor import Agents, ApiError, Supervisor
 
 # Base URL of the Ollama server. The dev container sets it (see .devcontainer/devcontainer.json).
@@ -74,9 +75,19 @@ def _is_image(data: bytes) -> bool:
         return False
 
 
-def create_app(agents: Agents | None = None, supervisor: Supervisor | None = None, *, recover: bool = True) -> FastAPI:
+def create_app(agents: Agents | None = None, supervisor: Supervisor | None = None, *, recover: bool = True,
+               warm_up: bool = True) -> FastAPI:
+    """`warm_up`: on server start (the ASGI lifespan, so not on a bare import or a plain TestClient), warm Lean up
+    in a background thread so the first check is not about 25 s slower. /health shows `lean_warm`."""
     sup = supervisor or Supervisor(agents or Agents.real())
-    app = FastAPI(title="margin")
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if warm_up:
+            sup.warm()
+        yield
+
+    app = FastAPI(title="margin", lifespan=lifespan)
     app.state.supervisor = sup
 
     # The Vite dev server (frontend) runs on another port, so the browser needs CORS to call us.
@@ -93,7 +104,8 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
 
     @app.get("/health")
     def health():
-        return {"ok": True, "model_url": MODEL_URL}
+        return {"ok": True, "model_url": MODEL_URL, "lean_warm": sup.lean_warm,
+                "warm_up_seconds": sup.warm_up_seconds, "golden": config.GOLDEN, "hints_mode": config.HINTS_MODE}
 
     # ------------------------------------------------------------ sessions
 
@@ -164,7 +176,7 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
 
         async def stream():
             # A session at rest: one `finished` event (with its own id), nothing replayed.
-            if not sup.is_running(sid) and store.load(sid).state not in store.RUNNING_STATES:
+            if not sup.is_active(sid) and store.load(sid).state not in store.RUNNING_STATES:
                 yield frame(finished_event())
                 return
             # A run in progress (or queued): replay this run's events, then follow live ones.
@@ -179,7 +191,7 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
                     yield frame(ev)
                     if ev["phase"] == "finished":
                         return
-                if not sup.is_running(sid) and not sup.events.since(sid, seen):
+                if not sup.is_active(sid) and not sup.events.since(sid, seen):
                     if store.load(sid).state not in store.RUNNING_STATES:
                         yield frame(finished_event())
                         return
