@@ -17,7 +17,13 @@ _BANNED = re.compile(
     # escape hatches that could run code or smuggle a proof in
     r"|`|\$|@\[|⊢|\bmatch\b|\bwhere\b|\blet\b|\bhave\b|\bshow\b|\bderiving\b|\bnative_decide\b"
     r"|\bdecide\b|\bofReduceBool\b|\bLean\.|\bdbg_trace\b|\bpanic\b|\bmargin_\w*|\bstep\d+\b|\bmargin_goal\b"
+    # commands that change the context of everything after them
+    r"|\bvariable\b|\binclude\b|\bomit\b|\buniverse\b|\binfix[lr]?\b|\bprefix\b|\bpostfix\b"
+    r"|\bmacro_rules\b|\belab_rules\b|\bdeclare_syntax_cat\b|\binitialize\b|\bbuiltin_initialize\b"
+    r"|\bnoncomputable\b|\bprivate\b|\bprotected\b|\bscoped\b|\blocal\b|\babbrev\b|\bstructure\b"
+    r"|\binductive\b|\bclass\b|\bopaque\b|\bmutual\b|\bexport\b|\bcalc\b|\bsuffices\b"
 )
+MAX_NESTING = 30
 _PAIRS = {")": "(", "]": "[", "}": "{", "⌉": "⌈", "⌋": "⌊"}
 
 
@@ -35,6 +41,8 @@ def _common(text: str, limit: int) -> str | None:
     for ch in text:
         if ch in _PAIRS.values():
             stack.append(ch)
+            if len(stack) > MAX_NESTING:
+                return "nested too deeply"
         elif ch in _PAIRS:
             if not stack or stack.pop() != _PAIRS[ch]:
                 return "unbalanced brackets"
@@ -49,7 +57,9 @@ def validate_lean_prop(text: str) -> str | None:
 
 
 def validate_binders(text: str) -> str | None:
-    """A binder list: one or more "(name : type)" groups and nothing else."""
+    """A binder list: "(name : type)" groups and nothing else. Empty is fine (a question about numbers)."""
+    if text is not None and not text.strip():
+        return None
     problem = _common(text, 1500)
     if problem:
         return problem

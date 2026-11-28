@@ -18,6 +18,7 @@ import itertools
 import math
 import re
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 
 class Unsupported(Exception):
@@ -300,8 +301,13 @@ def _ascribe(node, t):
 
 
 def parse_lean(text: str):
-    """Parse one statement as Lean pretty-prints it. Raises Unsupported."""
-    return _LeanParser(text).parse()
+    """Parse one statement as Lean pretty-prints it. Raises Unsupported (also for absurdly deep nesting)."""
+    if len(text) > 4000:
+        raise Unsupported("too long")
+    try:
+        return _LeanParser(text).parse()
+    except RecursionError:
+        raise Unsupported("nested too deeply") from None
 
 
 # ---------------------------------------------------------------- Python front end (whitelist)
@@ -428,6 +434,8 @@ class Model:
     py_funcs: dict[str, tuple] = field(default_factory=dict)  # from py_setup
     work: int = 0
     _memo: dict = field(default_factory=dict)
+    # binder facts the parser could not read (raw text): a search over a variable they mention is unsafe
+    unparsed: list[str] = field(default_factory=list)
 
     def tick(self, n=1):
         self.work += n
@@ -455,18 +463,20 @@ def _cmp(op, a, b):
     d = b - a  # positive when a < b
     if op in ("≤", "≥"):
         d = d if op == "≤" else -d
-        return True if d >= -eps else False
+        return True if d >= -eps else False  # a near-tie counts as holding: rounding never fakes a counterexample
     if op in ("<", ">"):
         d = d if op == "<" else -d
         if d > eps:
             return True
-        if d < -eps:
-            return False
+        if d == 0 or d < -eps:
+            return False  # an exact tie falsifies a strict inequality
         return None  # too close to call
-    if op == "=":
-        return True if abs(d) <= eps else False
-    if op == "≠":
-        return False if abs(d) <= eps else True
+    if op in ("=", "≠"):
+        if d == 0:
+            return op == "="
+        if abs(d) <= eps:
+            return None  # close but not equal: rounding could go either way
+        return op == "≠"
     raise Undefined(op)
 
 
@@ -491,8 +501,18 @@ def _not(a):
 
 
 class Evaluator:
-    def __init__(self, model: Model):
+    def __init__(self, model: Model, exact: bool = False):
+        """`exact`: reals as exact fractions; anything transcendental (log, √, exp) is then undefined. Used to
+        tell a real tie from a floating-point one."""
         self.m = model
+        self.exact = exact
+
+    def R(self, x):
+        if not self.exact:
+            return float(x)
+        if isinstance(x, float):
+            return Fraction(repr(x))
+        return Fraction(x)
 
     # --- types (Lean front end)
     def typeof(self, node, env_t):
@@ -570,8 +590,12 @@ class Evaluator:
         if isinstance(v, bool):
             raise Undefined("bool as number")
         if t == "real":
-            return float(v)
+            return self.R(v)
         if t in ("nat", "int"):
+            if isinstance(v, Fraction):
+                if v.denominator != 1:
+                    raise Undefined("not an integer")
+                v = int(v)
             if isinstance(v, float):
                 if v != int(v):
                     raise Undefined("not an integer")
@@ -587,7 +611,7 @@ class Evaluator:
         b = self.value(node[3], env, env_t)
         t = self.typeof(node, env_t)
         if t is None:
-            t = "real" if isinstance(a, float) or isinstance(b, float) else "int"
+            t = "real" if isinstance(a, (float, Fraction)) or isinstance(b, (float, Fraction)) else "int"
         if op == "^":
             return self._pow(a, b, t)
         if t in ("nat", "int"):
@@ -608,7 +632,7 @@ class Evaluator:
                 if b == 0:
                     return a
                 return a % abs(b)
-        a, b = float(a), float(b)
+        a, b = self.R(a), self.R(b)
         if op == "+":
             return a + b
         if op == "-":
@@ -616,14 +640,20 @@ class Evaluator:
         if op == "*":
             return a * b
         if op == "/":
-            return 0.0 if b == 0 else a / b
+            return self.R(0) if b == 0 else a / b
         raise Undefined(f"op {op} on reals")
 
     def _pow(self, a, b, t):
+        if isinstance(b, Fraction):
+            if b.denominator != 1:
+                raise Undefined("real power")
+            b = int(b)
         if isinstance(b, float):
             if b == int(b) and abs(b) <= MAX_EXP:
                 b = int(b)
             else:  # real power
+                if self.exact:
+                    raise Undefined("real power")
                 a = float(a)
                 if a > 0:
                     return a ** b
@@ -633,12 +663,12 @@ class Evaluator:
         if isinstance(a, int) and b >= 0 and abs(a) > 1 and b * math.log2(abs(a)) > 4096:
             raise Undefined("number too large")
         if b < 0:
-            if t != "real" and not isinstance(a, float):
+            if t != "real" and not isinstance(a, (float, Fraction)):
                 raise Undefined("negative exponent on an integer")
-            a = float(a)
-            return 0.0 if a == 0 else a ** b
+            a = self.R(a)
+            return self.R(0) if a == 0 else a ** b
         r = a ** b
-        return float(r) if t == "real" else r
+        return self.R(r) if t == "real" else r
 
     def _pybin(self, op, a, b):
         if op == "**":
@@ -676,6 +706,9 @@ class Evaluator:
     def _lean_builtin(self, name, v):
         def real(x):
             return float(x)
+
+        if self.exact and name in ("Real.logb", "Real.log", "Real.sqrt", "√", "Real.exp"):
+            raise Undefined("not exact")
 
         if name == "Real.logb":
             b, x = real(v[0]), real(v[1])
@@ -942,9 +975,13 @@ def build_model(binder_hyps: list[tuple[str, str]], py_setup: str = "") -> tuple
         try:
             node = parse_lean(typ)
         except Unsupported:
+            m.unparsed.append(typ)
             continue
-        if not _add_rule(m, node):
-            constraints.append(node)
+        try:
+            if not _add_rule(m, node):
+                constraints.append(node)
+        except Exception:  # noqa: BLE001 - an odd fact must not break the model
+            m.unparsed.append(typ)
     return m, constraints
 
 
@@ -1022,29 +1059,61 @@ def fmt_num(v) -> str:
     return str(v)
 
 
-def _witness_text(ev: Evaluator, node, env, env_t) -> str:
-    """Why `node` is false at env, as 'left side is A, right side is B' where possible."""
+def _witness(ev: Evaluator, node, env, env_t):
+    """Why `node` is false at env: (text, left value, right value), values None when not a comparison."""
     k = node[0]
     if k == "and":
         if ev.truth(node[1], env, env_t) is False:
-            return _witness_text(ev, node[1], env, env_t)
-        return _witness_text(ev, node[2], env, env_t)
+            return _witness(ev, node[1], env, env_t)
+        return _witness(ev, node[2], env, env_t)
     if k == "imp":
-        return _witness_text(ev, node[2], env, env_t)
+        return _witness(ev, node[2], env, env_t)
     if k == "cmp":
         try:
             a = ev.value(node[2], env, env_t)
             b = ev.value(node[3], env, env_t)
-            return f"left side is {fmt_num(a)}, right side is {fmt_num(b)}"
+            ev.last_cmp = node
+            return f"left side is {fmt_num(a)}, right side is {fmt_num(b)}", a, b
         except Undefined:
             pass
-    return "the statement is false"
+    return "the statement is false", None, None
+
+
+def _witness_text(ev: Evaluator, node, env, env_t) -> str:
+    return _witness(ev, node, env, env_t)[0]
+
+
+def _trustworthy(model: Model, node, env, a, b) -> bool:
+    """A counterexample is only shown if its numbers really say what they claim. Integers always do. For
+    reals, two values that print the same are believed only when exact arithmetic (fractions, nothing
+    transcendental) confirms they are equal and the comparison is one an equality breaks (≠, <, >): so x = 1
+    breaks (x - 1)² > 0, but log₂(2ᵐ + 1) "equal to" m in floating point does not break ≠."""
+    if a is None or b is None:
+        return True
+    if isinstance(a, int) and isinstance(b, int) and not isinstance(a, bool) and not isinstance(b, bool):
+        return True
+    if fmt_num(a) != fmt_num(b):
+        return True
+    if node is None or node[1] not in ("≠", "<", ">"):
+        return False
+    try:
+        ex = Evaluator(model, exact=True)
+        return ex.value(node[2], env, {}) == ex.value(node[3], env, {})
+    except Exception:  # noqa: BLE001
+        return False
 
 
 @dataclass
 class Found:
     assignment: dict
     text: str
+
+
+@dataclass
+class Outcome:
+    found: Found | None = None
+    evaluated: int = 0  # assignments where every constraint held and the target had a definite value
+    skipped: str | None = None  # why no search was done
 
 
 def free_vars(node, bound=frozenset()) -> set[str]:
@@ -1067,31 +1136,65 @@ def free_vars(node, bound=frozenset()) -> set[str]:
     return out
 
 
-def search(model: Model, variables: list[Var], target, constraints: list, avoid=None) -> Found | None:
+def connected_vars(target, constraints: list, avoid=None) -> set[str]:
+    """Variables of the target, plus those tied to them through constraints (a fact about u and v matters
+    for a search over u)."""
+    wanted = free_vars(target) | (free_vars(avoid) if avoid is not None else set())
+    changed = True
+    while changed:
+        changed = False
+        for c in constraints:
+            fv = free_vars(c)
+            if fv & wanted and not fv <= wanted:
+                wanted |= fv
+                changed = True
+    return wanted
+
+
+def search_detail(model: Model, variables: list[Var], target, constraints: list, avoid=None,
+                  max_vars: int = 3) -> Outcome:
     """Smallest assignment where every constraint is definitely true and `target` is definitely false.
     `avoid` (optional): a condition that must be definitely false too (to break a side condition).
-    Only variables the target (or the avoided condition) mentions are searched and reported; constraints
-    about other variables are dropped."""
-    wanted = free_vars(target) | (free_vars(avoid) if avoid is not None else set())
-    variables = [v for v in variables if v.name in wanted][:3]
-    names = {v.name for v in variables}
-    constraints = [c for c in constraints if free_vars(c) <= names]
-    ev = Evaluator(model)
-    model.work = 0
-    model._memo = {}
-    for env in _assignments(variables):
-        if model.work > MAX_WORK:
-            return None
-        if avoid is not None and ev.truth(avoid, env) is not False:
-            continue
-        if ev.truth(target, env) is not False:
-            continue
-        if not all(ev.truth(c, env) is True for c in constraints):
-            continue
-        names = ", ".join(f"{k} = {fmt_num(v)}" for k, v in env.items())
-        return Found(env, f"{names}: {_witness_text(ev, target, env, {})}" if names else _witness_text(ev, target, env, {}))
-    return None
+    Searches the target's variables and every variable tied to them by a constraint; constraints about
+    unrelated variables are irrelevant and left out. Too many variables: no search."""
+    try:
+        wanted = connected_vars(target, constraints, avoid)
+        known = {v.name for v in variables}
+        if wanted - known - set(model.fun_sigs) - set(model.py_funcs):
+            return Outcome(skipped="a name we cannot give values to")
+        variables = [v for v in variables if v.name in wanted]
+        if len(variables) > max_vars:
+            return Outcome(skipped="too many variables")
+        names = {v.name for v in variables}
+        constraints = [c for c in constraints if free_vars(c) <= names]
+        ev = Evaluator(model)
+        model.work = 0
+        model._memo = {}
+        out = Outcome()
+        for env in _assignments(variables):
+            if model.work > MAX_WORK:
+                break
+            if avoid is not None and ev.truth(avoid, env) is not False:
+                continue
+            t = ev.truth(target, env)
+            if t is None:
+                continue
+            if not all(ev.truth(c, env) is True for c in constraints):
+                continue
+            out.evaluated += 1
+            if t is True:
+                continue
+            ev.last_cmp = None
+            text, a, b = _witness(ev, target, env, {})
+            if not _trustworthy(model, ev.last_cmp, env, a, b):
+                continue
+            label = ", ".join(f"{k} = {fmt_num(v)}" for k, v in env.items())
+            out.found = Found(env, f"{label}: {text}" if label else text)
+            return out
+        return out
+    except Exception:  # noqa: BLE001 - the numeric layer never takes a check down
+        return Outcome(skipped="evaluation failed")
 
 
-def holds_somewhere_false(model: Model, variables: list[Var], target, constraints: list) -> bool:
-    return search(model, variables, target, constraints) is not None
+def search(model: Model, variables: list[Var], target, constraints: list, avoid=None) -> Found | None:
+    return search_detail(model, variables, target, constraints, avoid).found

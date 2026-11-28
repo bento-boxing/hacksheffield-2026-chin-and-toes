@@ -100,7 +100,10 @@ def test_reason_for_every_status():
     mc = checker.reason_for("missing_condition", passes_with="n >= 3", counterexample="n = 2: ...")
     assert mc.startswith("This only holds when n ≥ 3.") and "n = 2" in mc
     assert "not a mistake of yours" in checker.reason_for("translation_failed")
-    assert "holds as ≤" in checker.reason_for("false", counterexample="k = 1: a", relation="≤")
+    assert "with ≤ in place of =" in checker.reason_for("false", counterexample="k = 1: a", relation="≤")
+    nj = checker.reason_for("not_justified", relation="≥")
+    assert nj.startswith("We could not confirm") and "≥ in place of =" in nj
+    assert "contradict each other" in checker.reason_for("not_justified", inconsistent=True)
 
 
 # ---------------------------------------------------------------- helpers
@@ -143,13 +146,15 @@ def test_lean_semantics():
     assert ev("(↑n : ℝ) / (3 : ℝ) > (0 : ℝ)", {"n": 2}, {"n": "nat"}) is True  # real division after a cast
     assert ev("x / (0 : ℝ) = (0 : ℝ)", {"x": 3.0}, {"x": "real"}) is True
     assert ev("Real.logb (2 : ℝ) (0 : ℝ) = (0 : ℝ)", {}) is True
-    assert ev("Real.logb (2 : ℝ) (8 : ℝ) = (3 : ℝ)", {}) is True  # tolerance on reals
-    assert ev("√(2 : ℝ) * √(2 : ℝ) = (2 : ℝ)", {}) is True
+    assert ev("Real.logb (2 : ℝ) (8 : ℝ) = (3 : ℝ)", {}) is not False  # rounding never makes a counterexample
+    assert ev("√(2 : ℝ) * √(2 : ℝ) = (2 : ℝ)", {}) is not False  # 2.0000000000000004: unknown, never false
     assert ev("(2 : ℝ) ^ n = (2 : ℝ) ^ (n - (1 : ℕ)) * (2 : ℝ)", {"n": 0}, {"n": "nat"}) is False
     assert ev("∀ k ≤ n, k ≤ (5 : ℕ)", {"n": 5}, {"n": "nat"}) is True
     assert ev("∀ (k : ℕ), k ≤ n → k ≤ (4 : ℕ)", {"n": 5}, {"n": "nat"}) is False
-    assert ev("(0.1 : ℝ) + (0.2 : ℝ) = (0.3 : ℝ)", {}) is True
-    assert ev("(1 : ℝ) < (1 : ℝ)", {}) is None  # too close to call: never a counterexample
+    assert ev("(0.1 : ℝ) + (0.2 : ℝ) = (0.3 : ℝ)", {}) is None  # close but not equal: unknown
+    assert ev("(0.1 : ℝ) + (0.2 : ℝ) ≠ (0.3 : ℝ)", {}) is None
+    assert ev("(1 : ℝ) < (1 : ℝ)", {}) is False  # an exact tie falsifies a strict inequality
+    assert ev("(x - (1 : ℝ)) ^ (2 : ℕ) > (0 : ℝ)", {"x": 1.0}, {"x": "real"}) is False
 
 
 def test_recursive_function_from_binder_facts():
