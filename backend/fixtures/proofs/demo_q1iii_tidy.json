@@ -1,0 +1,142 @@
+{
+  "id": "demo_q1iii_tidy",
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "lines": [
+    "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
+    "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
+    "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+    "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+    "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+    "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+    "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+    "So T(n+1) ≤ 2 log₂(n+1), which completes the induction."
+  ],
+  "spec": {
+    "title": "FC2 Week 3 Q1 iii: T(n) ≤ 2 log₂ n",
+    "binders": "(T : ℕ → ℕ) (hT1 : T 1 = 1) (hT : ∀ m : ℕ, 2 ≤ m → T m = T ((m + 2) / 3) + 1) (n : ℕ) (hn : 2 ≤ n)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "n",
+        "type": "nat",
+        "min": 2
+      }
+    ],
+    "goal": "(T (n + 1) : ℝ) ≤ 2 * Real.logb 2 ((n : ℝ) + 1)",
+    "goal_readback": "T(n+1) ≤ 2 log₂(n+1)",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
+        "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2",
+        "kind": "claim",
+        "lean": "T 2 = T ((2 + 2) / 3) + 1 ∧ T ((2 + 2) / 3) + 1 = T 1 + 1 ∧ T 1 + 1 = 2 ∧ (2 : ℝ) = 2 * Real.logb 2 2",
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
+        "readback": "for every k with 2 ≤ k ≤ n, T(k) ≤ 2 log₂ k",
+        "kind": "assumption",
+        "lean": "∀ k : ℕ, 2 ≤ k → k ≤ n → (T k : ℝ) ≤ 2 * Real.logb 2 k",
+        "py": null
+      },
+      {
+        "step": 3,
+        "student_line": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+        "readback": "T(n+1) = T(⌈(n+1)/3⌉) + 1",
+        "kind": "claim",
+        "lean": "T (n + 1) = T ((n + 1 + 2) / 3) + 1",
+        "py": null
+      },
+      {
+        "step": 4,
+        "student_line": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+        "readback": "⌈(n+1)/3⌉ ≤ n",
+        "kind": "claim",
+        "lean": "(n + 1 + 2) / 3 ≤ n",
+        "py": null
+      },
+      {
+        "step": 5,
+        "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+        "readback": "T(k) ≤ 2 log₂ k for k = ⌈(n+1)/3⌉, by the induction hypothesis",
+        "kind": "claim",
+        "lean": "(T ((n + 1 + 2) / 3) : ℝ) ≤ 2 * Real.logb 2 ((n + 1 + 2) / 3 : ℕ)",
+        "py": null
+      },
+      {
+        "step": 6,
+        "student_line": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+        "readback": "T(n+1) ≤ 2 log₂((n+3)/3) + 1",
+        "kind": "claim",
+        "lean": "(T (n + 1) : ℝ) ≤ 2 * Real.logb 2 (((n : ℝ) + 3) / 3) + 1",
+        "py": null
+      },
+      {
+        "step": 7,
+        "student_line": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+        "readback": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3), and that is ≤ 2 log₂(n+1)",
+        "kind": "claim",
+        "lean": "2 * Real.logb 2 (((n : ℝ) + 3) / 3) + 1 = 2 * Real.logb 2 (Real.sqrt 2 * ((n : ℝ) + 3) / 3) ∧ 2 * Real.logb 2 (Real.sqrt 2 * ((n : ℝ) + 3) / 3) ≤ 2 * Real.logb 2 ((n : ℝ) + 1)",
+        "py": null
+      },
+      {
+        "step": 8,
+        "student_line": "So T(n+1) ≤ 2 log₂(n+1), which completes the induction.",
+        "readback": "T(n+1) ≤ 2 log₂(n+1)",
+        "kind": "claim",
+        "lean": "(T (n + 1) : ℝ) ≤ 2 * Real.logb 2 ((n : ℝ) + 1)",
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "assumption"
+    },
+    {
+      "step": 3,
+      "status": "verified"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "missing_condition",
+      "passes_with": "n >= 3",
+      "counterexample_at": "n = 2"
+    },
+    {
+      "step": 6,
+      "status": "verified",
+      "depends_on": [
+        5
+      ]
+    },
+    {
+      "step": 7,
+      "status": "verified"
+    },
+    {
+      "step": 8,
+      "status": "verified"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": [
+      "n >= 3"
+    ]
+  }
+}

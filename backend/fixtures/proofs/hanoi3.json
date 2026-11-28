@@ -1,0 +1,109 @@
+{
+  "id": "hanoi3",
+  "context": "r(1) = 2, r(n) = 3r(n−1) + 2",
+  "claim": "r(n) = 3ⁿ − 1 for all n ≥ 1",
+  "lines": [
+    "base: n = 1 , r(1) = 3¹ − 1 = 2",
+    "induction: if true for n = k, true for n = k+1:",
+    "r(k) = 3ᵏ − 1",
+    "r(k+1) = 3r(k) + 2",
+    "= 3(3ᵏ − 1) + 2",
+    "= 3ᵏ⁺¹ − 3 + 2 = 3ᵏ⁺¹ − 1"
+  ],
+  "spec": {
+    "title": "r(n) = 3r(n−1) + 2",
+    "binders": "(r : ℕ → ℝ) (hr1 : r 1 = 2) (hr : ∀ m : ℕ, 2 ≤ m → r m = 3 * r (m - 1) + 2) (k : ℕ) (hk : 1 ≤ k)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "k",
+        "type": "nat",
+        "min": 1
+      }
+    ],
+    "goal": "r (k + 1) = (3 : ℝ) ^ (k + 1) - 1",
+    "goal_readback": "r(k+1) = 3^(k+1) − 1",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "base: n = 1 , r(1) = 3¹ − 1 = 2",
+        "readback": "r(1) = 3¹ − 1 = 2",
+        "kind": "claim",
+        "lean": "r 1 = (3 : ℝ) ^ 1 - 1 ∧ (3 : ℝ) ^ 1 - 1 = 2",
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "induction: if true for n = k, true for n = k+1:",
+        "readback": "No claim: sets up the induction step.",
+        "kind": "note",
+        "lean": null,
+        "py": null
+      },
+      {
+        "step": 3,
+        "student_line": "r(k) = 3ᵏ − 1",
+        "readback": "r(k) = 3^k − 1",
+        "kind": "assumption",
+        "lean": "r k = (3 : ℝ) ^ k - 1",
+        "py": null
+      },
+      {
+        "step": 4,
+        "student_line": "r(k+1) = 3r(k) + 2",
+        "readback": "r(k+1) = 3r(k) + 2",
+        "kind": "claim",
+        "lean": "r (k + 1) = 3 * r k + 2",
+        "py": null
+      },
+      {
+        "step": 5,
+        "student_line": "= 3(3ᵏ − 1) + 2",
+        "readback": "3r(k) + 2 = 3(3^k − 1) + 2",
+        "kind": "claim",
+        "lean": "3 * r k + 2 = 3 * ((3 : ℝ) ^ k - 1) + 2",
+        "py": null
+      },
+      {
+        "step": 6,
+        "student_line": "= 3ᵏ⁺¹ − 3 + 2 = 3ᵏ⁺¹ − 1",
+        "readback": "3(3^k − 1) + 2 = 3^(k+1) − 3 + 2 = 3^(k+1) − 1",
+        "kind": "claim",
+        "lean": "3 * ((3 : ℝ) ^ k - 1) + 2 = (3 : ℝ) ^ (k + 1) - 3 + 2 ∧ (3 : ℝ) ^ (k + 1) - 3 + 2 = (3 : ℝ) ^ (k + 1) - 1",
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "note"
+    },
+    {
+      "step": 3,
+      "status": "assumption"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "verified"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  }
+}
