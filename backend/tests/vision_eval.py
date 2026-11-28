@@ -45,8 +45,9 @@ _SUB = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕₖₗₘₙₒₚ
 
 def norm(s: str) -> str:
     """Compare what was read, not how it was typed: drop spaces, unify minus/times, mark scripts."""
-    s = s.replace("½", "1/2").replace("−", "-").replace("–", "-").replace("×", "*").replace("·", "*")
-    s = s.replace("⋅", "*").replace("≥", ">=").replace("≤", "<=").replace("∴", "therefore")
+    # a handwritten product dot is "·" or "." depending on who typed it
+    s = s.replace("½", "1/2").replace("−", "-").replace("–", "-").replace("×", "*").replace("·", ".")
+    s = s.replace("⋅", ".").replace("≥", ">=").replace("≤", "<=").replace("∴", "therefore")
     out = []
     for ch in s:
         if ch in _SUP:

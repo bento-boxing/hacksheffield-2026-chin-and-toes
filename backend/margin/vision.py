@@ -297,7 +297,8 @@ def clean_line(raw: str) -> str:
     t = _MATH_DELIMS.sub("", t)
     if "\\" in t or "^" in t or "_" in t:
         t = latex_to_unicode(t)
-    t = re.sub(r"(?<![a-z]{2})-(?![a-z]{2})", "−", t)  # a minus, unless it joins two words ("non-zero")
+    # a hyphen is a minus, unless it joins two words ("non-zero")
+    t = re.sub(r"(?<=([a-zA-Z]{2}))-(?=[a-zA-Z]{2})|-", lambda m: "-" if m.group(1) else "−", t)
     t = re.sub(r"\s+-\s+", " − ", t)
     t = re.sub(r"[ \t]+", " ", t).strip()
     return unicodedata.normalize("NFC", t)

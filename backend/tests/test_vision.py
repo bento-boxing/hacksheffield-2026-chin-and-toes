@@ -36,6 +36,8 @@ def png(im: Image.Image) -> bytes:
         (r"\left( \frac{n+3}{3} \right)^2", "( (n+3)/3 )²"),
         (r"\text{hence } a \leq b", "hence a ≤ b"),
         (r"\weird{x}", "weirdx"),  # unknown command: keep the content, never drop it
+        ("3h²-lc+6h", "3h²−lc+6h"),
+        ("a non-zero x-1", "a non-zero x−1"),
     ],
 )
 def test_latex_to_unicode(tex, want):
