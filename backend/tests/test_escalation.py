@@ -214,8 +214,9 @@ def test_template_drops_a_lean_readback():
     proof.steps[4].readback = LEAN5
     d = draft_email(Escalation(step=5, trigger="student_dispute"), proof, TITLE)
     assert "read the line as" not in d.body
-    assert "- It read the line as: For n ≥ 2 and k = ⌈(n+1)/3⌉" in draft_email(
-        Escalation(step=5, trigger="student_dispute"), demo_proof()).body
+    plain = demo_proof()  # with an ordinary readback (whatever the mock holds) the line is included
+    assert f"- It read the line as: {plain.steps[4].readback}" in draft_email(
+        Escalation(step=5, trigger="student_dispute"), plain).body
     assert_clean(d.body)
 
 
