@@ -13,6 +13,11 @@ def test_public_result_hides_internal_detail():
 
 @pytest.mark.lean
 def test_lean_runs_and_reports_lines():
+    from margin import config
+
+    if not (config.LEAN_DIR / ".lake" / "packages" / "mathlib").exists():
+        # e.g. a git worktree: without this, lake would start downloading mathlib into it
+        pytest.skip("no mathlib in LEAN_DIR; set MARGIN_LEAN_DIR to the main checkout's lean/")
     ok = run_lean("import Mathlib\n\nexample (n : ℕ) (h : 3 ≤ n) : 2 ≤ (n + 1 + 2) / 3 := by omega\n")
     assert ok.clean
     bad = run_lean("import Mathlib\n\nexample (n : ℕ) (h : 2 ≤ n) : 2 ≤ (n + 1 + 2) / 3 := by omega\n")
