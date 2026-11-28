@@ -470,7 +470,7 @@ outcome) and every agent action the student or TA caused. **Frontend calls it** 
 | `run` / `turn` | Which supervisor run (each `POST /lines` starts one) and which turn of its loop. `turn` is `null` for actions the student or TA caused. |
 | `by` | `supervisor`, `student` (hint, stuck, dispute, open, send) or `ta` (override). |
 | `observed` | What the supervisor saw before deciding (one line). |
-| `decision`, `why` | What it chose to do and the rule that chose it. Decisions: `read`, `formalise`, `reformalise`, `golden`, `check`, `remember`, `offer_escalation`, `wait_for_student`, `finish`, `stop_budget`, `fail`, and for student/TA actions `hint`, `stuck`, `dispute`, `open`, `send`, `override`. |
+| `decision`, `why` | What it chose to do and the rule that chose it. Decisions: `read`, `formalise`, `reformalise`, `golden`, `check`, `remember`, `offer_escalation`, `wait_for_student`, `finish`, `stop_budget`, `fail`, and for student/TA actions `confirm`, `hint`, `stuck`, `dispute`, `open`, `send`, `override`. |
 | `agent`, `action` | Which agent ran, and the call. `null` when the decision needs no agent (e.g. `wait_for_student`). |
 | `outcome` | `ok`, `fallback` (a deterministic fallback was used), `error` (failed; the session shows a safe message), `timeout`, `skipped`. |
 | `source` | Where the answer came from: `model`, `template`, `golden`, `fallback`, `code`, or `null`. |

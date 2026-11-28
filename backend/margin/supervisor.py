@@ -66,6 +66,17 @@ PROGRESS = {
     "offer_escalation": "Looking for lines your TA should see...",
     "tutor": "Writing hints for this line...",
 }
+FINISHED = {
+    "read_images": "Lines read: please check them.",
+    "formalise": "Lines turned into Lean.",
+    "golden": "Stored version found.",
+    "check_proof": "All lines checked.",
+    "classify_mistake": "Patterns updated.",
+    "make_hints": "Hints ready.",
+    "draft_email": "Email draft ready.",
+    "handoff": "Email ready for your mail app.",
+    "apply_override": "TA decision applied.",
+}
 
 
 class ApiError(Exception):
@@ -545,7 +556,7 @@ class Supervisor:
         stats = box.get("stats") or runlog.CallStats()
         if "error" in box:
             raise AgentFailed("error", box["error"], elapsed, stats)
-        self.events.emit(sid, state, agent, "end", f"{progress or label} done", elapsed)
+        self.events.emit(sid, state, agent, "end", FINISHED.get(label, "Finished."), elapsed)
         return CallResult(box.get("value"), elapsed, stats)
 
     def _do_read(self, s: Session, remaining: float) -> dict:
