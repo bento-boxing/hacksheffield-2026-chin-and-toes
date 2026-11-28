@@ -219,9 +219,12 @@ def function_names(binders: str) -> list[str]:
     return names
 
 
-def _strip_casts(s: str) -> str:
-    """((e : ℕ) : ℝ) -> e ; (n : ℝ) -> n ; ↑x -> x. Keeps brackets only around compound expressions."""
-    s = s.replace("↑", "")
+def _strip_casts(s: str, types=None, keep_brackets: bool = False) -> str:
+    """((e : ℕ) : ℝ) -> e ; (n : ℝ) -> n ; ↑x -> x. Keeps brackets only around compound expressions.
+    `types` limits which ascriptions are removed (default all of ℕ ℤ ℝ)."""
+    types = types or _TYPES
+    if types is _TYPES:
+        s = s.replace("↑", "")
     changed = True
     while changed:
         changed = False
@@ -246,9 +249,10 @@ def _strip_casts(s: str) -> str:
                     d -= 1
                 elif c == ":" and d == 0:
                     colon = k
-            if colon >= 0 and inner[colon + 1 :].strip() in _TYPES:
+            if colon >= 0 and inner[colon + 1 :].strip() in types:
                 body = inner[:colon].strip()
-                simple = not any(op in _top_level(body) for op in (" + ", " - ", " * ", " / ", " ^ ", " ≤ ", " = "))
+                simple = not keep_brackets and not any(
+                    op in _top_level(body) for op in (" + ", " - ", " * ", " / ", " ^ ", " ≤ ", " = "))
                 s = s[:i] + (body if simple else f"({body})") + s[j + 1 :]
                 changed = True
                 break
@@ -692,7 +696,11 @@ def _types(real: bool, binders: str, goal: str | None, leans: dict[int, str]):
         return binders, goal, leans
     binders = realify_binders(binders)
     funcs = function_names(binders)
-    return binders, (realify(goal, funcs) if goal else goal), {n: realify(s, funcs) for n, s in leans.items()}
+
+    def fix(s: str) -> str:  # no rounding in this proof: (e : ℕ) would make ½ floor division
+        return realify(_strip_casts(s, types={"ℕ": "nat"}, keep_brackets=True), funcs)
+
+    return binders, (fix(goal) if goal else goal), {n: fix(s) for n, s in leans.items()}
 
 
 def _repair_loop(binders, goal, leans, texts, context, claim, calls, trace, real=False):
