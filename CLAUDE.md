@@ -107,6 +107,35 @@ container. Stream progress to the UI (SSE or WebSocket) so slow steps still feel
 - `docs/api.md`: the API contract. **Any change to the JSON format goes into `docs/api.md` and the mock files
   first, then the code.**
 
+## Work split
+Only Ella's laptop can run the backend, the models and Lean. The teammate works on Windows against the mocks, so
+**the mock files are the interface between the two of us**.
+
+**First, together:** agree the calls that are still undecided (read photo → lines, confirm lines → check, hints,
+escalation) in `docs/api.md`, and write one mock file for each. Until those exist the frontend is guessing.
+
+**Ella (backend, Lean), in order of risk.** The first three are unproven and the demo depends on them:
+1. Checker on a hand-written Lean file for the demo proof, no model involved: the right status on all 8 lines,
+   including `missing_condition` on line 5.
+2. Lean agent: can `qwen3:8b` formalise the proof into that shape within 3 repair attempts?
+3. Vision agent on a real photo (handwriting is untested so far).
+4. Tutor hints, with a simple code check standing in for the critic.
+5. Escalation triggers and the TA email draft.
+6. Supervisor loop, logging, memory (last; these are the first things to cut).
+
+If 2 or 3 fails, the fallback for the demo is typed input or a pre-confirmed transcription. Decide that early.
+
+**Teammate (frontend, mocks only):**
+- The screens: photo upload, the confirm-lines step, the results view with all seven statuses, the hint ladder
+  revealed one hint at a time, dispute and email review, the TA override view, progress display.
+- More mock files: one per status, plus the second demo proof (x² = x), so every state can be built without
+  the backend.
+- The pitch and the demo script (UX and presentation are 25% of the Reply marks and need no backend).
+
+**Integration:** Ella is the integrator, because only her laptop runs the full app. The teammate pushes small and
+often; Ella pulls and runs with `VITE_USE_MOCKS=false` each time one of her steps lands, starting as soon as
+step 1 works. Don't leave the first end-to-end run until near the 8am freeze.
+
 ## Dev environment
 - Ella works in the dev container (`.devcontainer/`, **read-only inside the container**; edit from the host and
   rebuild). `bash .devcontainer/post-create.sh` (re)installs dependencies and mathlib; safe to rerun.
