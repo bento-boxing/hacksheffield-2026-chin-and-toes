@@ -85,6 +85,10 @@ macro "margin_core" : tactic => `(tactic| first
   | (norm_num [*]; done; trace "MARGIN:norm_num")
   | (simp_all; done; trace "MARGIN:simp"))
 
+macro "margin_defn" : tactic => `(tactic| ((try intros); first
+  | (assumption; trace "MARGIN:definition")
+  | (apply_assumption <;> omega; done; trace "MARGIN:definition")))
+
 macro "margin_auto" : tactic => `(tactic| ((try intros); (try subst_vars); (try casesm* _ ∧ _); first
   | margin_core
   | (apply And.intro <;> ((repeat' apply And.intro) <;> margin_core))
@@ -95,7 +99,11 @@ macro "margin_auto" : tactic => `(tactic| ((try intros); (try subst_vars); (try 
 PREAMBLE = HEADER + OPTIONS + "\n" + MACROS + "\n"
 PASS_B_HEARTBEATS = 100000
 LEAN_TIMEOUT = 240
-MAX_RUNS = 3
+# Runs per proof. Normally at most 3 (pass A, B, C). A long proof (more than MAX_EXAMPLES examples) needs a
+# second run for pass A, and a statement that does not elaborate costs a partial rerun of pass A (only what it
+# touched, also at most two runs); the hard ceiling for any proof is MAX_RUNS.
+MAX_RUNS = 6
+PASS_A_RUNS = 2
 # Lean stops at 100 errors and is silent after that. Every example can produce an error, so a run holds at
 # most this many examples (and whatever it does not report counts as unknown, never as passed).
 MAX_EXAMPLES = 60
@@ -256,17 +264,21 @@ class _Runs:
     def left(self) -> int:
         return 0 if self.timed_out else MAX_RUNS - self.count
 
-    def run(self, examples: list[_Ex]) -> tuple[dict, _RunInfo]:
+    def run(self, examples: list[_Ex], max_runs: int = 1) -> tuple[dict, _RunInfo]:
+        """Run the examples in chunks of at most MAX_EXAMPLES, using at most `max_runs` runs; whatever does not
+        fit is left unknown (never passed)."""
         out: dict = {}
         info = _RunInfo()
+        used = 0
         for i in range(0, len(examples), MAX_EXAMPLES):
-            if self.left <= 0:
+            if self.left <= 0 or used >= max_runs:
                 for ex in examples[i:]:
                     out[ex.tag] = _Outcome()
                 info.incomplete = True
                 break
             o, inf = _run(examples[i:i + MAX_EXAMPLES], self.binders)
             self.count += 1
+            used += 1
             out.update(o)
             info.seconds += inf.seconds
             info.incomplete |= inf.incomplete
@@ -343,11 +355,16 @@ def reason_for(
     counterexample: str | None = None,
     inconsistent: bool = False,
     relation: str | None = None,
+    definition: bool = False,
 ) -> str:
-    """The student-facing `reason` text for a step. One place, so the checker and a TA override agree."""
+    """The student-facing `reason` text for a step. One place, so the checker and a TA override agree.
+    `definition`: a `hypothesis` step closed by one of the question's own facts (e.g. the definition of T),
+    not by an earlier line of the student's."""
     if status == "verified":
         if depends_on:
             return f"A valid step, but it rests on {_lines_text(sorted(depends_on))} a problem."
+        if definition and tactic == "hypothesis":
+            return "Uses the definition, and its conditions hold."
         return _VERIFIED_REASON.get(tactic or "", "Follows from the lines above.")
     if status == "false":
         if inconsistent:
@@ -587,6 +604,13 @@ def _contradiction_tactic(names: list[str], witnesses: list[str], facts: list[st
     return "((first | " + " | ".join(alts) + '); trace "MARGIN:contradiction")'
 
 
+def _claim_tactic(step_names: list[str]) -> str:
+    """First try to close the claim from the question's own facts alone (the student's lines cleared): if
+    that works, the reason can say it uses the definition. Then the full cascade."""
+    clear = f"clear {' '.join(reversed(step_names))}; " if step_names else ""
+    return f"first | ({clear}margin_defn) | margin_auto"
+
+
 def _variables(spec: ProofSpec, var_types: dict[str, str]) -> list[numeric.Var]:
     out = []
     seen = set()
@@ -637,8 +661,10 @@ class _Check:
         self.relation: dict[int, str] = {}
         self.depends: dict[int, list[int]] = {}
         self.binders_inconsistent = False
+        self.goal_unchecked = False
         self.runs = _Runs(spec.binders)
         self.usable: dict[int, str] = {}
+        self.by_definition: dict[int, bool] = {}  # closed by applying one of the question's own facts
 
     # -------------------------------------------- helpers
     def hyps(self, before: int | None, exclude=(), oriented=True) -> list[tuple[str, str]]:
@@ -702,7 +728,9 @@ class _Check:
             if all(o.ok for o in outs):
                 passed.append(i)
                 tacs = [t for o in outs for t in o.tactics]
-                self.detail[i].tactic = _Outcome(tactics=tacs).tactic
+                self.by_definition[i] = "definition" in tacs and "hypothesis" not in tacs
+                self.detail[i].tactic = _Outcome(tactics=["hypothesis" if t == "definition" else t
+                                                          for t in tacs]).tactic
             elif any(o.failed for o in outs):
                 failed.append(i)
                 bad = [j for j, o in enumerate(outs) if not o.ok]
@@ -792,7 +820,13 @@ class _Check:
         # verified steps and what they rest on
         for i in passed:
             self.status[i] = "verified"
+            before = sorted(p for p in problem if p < i)
+            if not before:
+                continue
             if i not in dep_sets:
+                # The check that it stands without the problem lines never ran (no run left, cut, timeout):
+                # it may rest on them, so it is not plainly verified.
+                self.depends[i] = before
                 continue
             sets = dep_sets[i]
             if st(("D", i, sets[0])) == "pass":
@@ -897,55 +931,70 @@ class _Check:
                 proved_under.append(pw)
         return self.finish(reaches, proved_under)
 
-    def pass_a(self, goal_ok: bool):
+    def pass_a_examples(self, goal_ok: bool) -> list[_Ex]:
         spec = self.spec
-        for attempt in range(2):
-            exs: list[_Ex] = []
-            probe_hyps = self.hyps(None, oriented=False) + ([("margin_goal", spec.goal)] if goal_ok else [])
-            exs.append(_Ex(("P",), probe_hyps, "False", 'fail "MARGIN:probe"'))
-            forall_binders = [n for names, typ in _binder_groups(spec.binders) if typ.startswith("∀") for n in names]
-            if spec.binders.strip():
-                exs.append(_Ex(("BC",), [], "False", _contradiction_tactic(
-                    forall_binders, _witnesses(spec.binders), _fact_names(spec.binders))))
-            if goal_ok:
-                exs.append(_Ex(("G0",), self.hyps(None), spec.goal, "margin_auto"))
-            for i in self.claims():
-                for j, part in enumerate(_conj_parts(self.usable[i])):
-                    exs.append(_Ex(("A", i, j), self.hyps(i), part, "margin_auto"))
-            assumptions = self.assumptions()
-            for i in assumptions:
-                earlier = [(f"step{j}", self.usable[j]) for j in assumptions if j < i]
-                facts = _fact_names(spec.binders) + [n for n, t in earlier if not t.lstrip().startswith("∀")]
-                exs.append(_Ex(("C", i), earlier + [(f"step{i}", self.usable[i])], "False", _contradiction_tactic(
-                    [f"step{i}"], _witnesses(spec.binders, self.usable[i]), facts)))
-            out, info = self.runs.run(exs)
-            if info.timed_out:
-                return out, info, goal_ok
-            probe = out.get(("P",), _Outcome())
-            if probe.binder_error:
-                for i in list(self.usable):
-                    self.status[i] = "translation_failed"
-                    self.detail[i].lean_message = probe.binder_error
-                return None, info, goal_ok
-            bad = {int(n[4:]) for n in probe.hyp_errors if n.startswith("step") and n[4:].isdigit()}
-            for (tag, o) in out.items():
-                if tag[0] == "A" and o.stmt_error:
-                    bad.add(tag[1])
-            if "margin_goal" in probe.hyp_errors:
-                goal_ok = False
-            bad &= set(self.usable)
-            if not bad or attempt == 1 or self.runs.left <= 0:
-                for i in bad:  # no rerun left: these lines are simply not checked
-                    self.status[i] = "translation_failed"
-                    self.detail[i].lean_message = probe.hyp_errors.get(f"step{i}") or "did not elaborate"
-                    self.usable.pop(i, None)
-                return out, info, goal_ok
-            for i in bad:
+        exs: list[_Ex] = []
+        probe_hyps = self.hyps(None, oriented=False) + ([("margin_goal", spec.goal)] if goal_ok else [])
+        exs.append(_Ex(("P",), probe_hyps, "False", 'fail "MARGIN:probe"'))
+        forall_binders = [n for names, typ in _binder_groups(spec.binders) if typ.startswith("∀") for n in names]
+        if spec.binders.strip():
+            exs.append(_Ex(("BC",), [], "False", _contradiction_tactic(
+                forall_binders, _witnesses(spec.binders), _fact_names(spec.binders))))
+        if goal_ok:
+            exs.append(_Ex(("G0",), self.hyps(None), spec.goal, "margin_auto"))
+        for i in self.claims():
+            h = self.hyps(i)
+            for j, part in enumerate(_conj_parts(self.usable[i])):
+                exs.append(_Ex(("A", i, j), h, part, _claim_tactic([n for n, _ in h])))
+        assumptions = self.assumptions()
+        for i in assumptions:
+            earlier = [(f"step{j}", self.usable[j]) for j in assumptions if j < i]
+            facts = _fact_names(spec.binders) + [n for n, t in earlier if not t.lstrip().startswith("∀")]
+            exs.append(_Ex(("C", i), earlier + [(f"step{i}", self.usable[i])], "False", _contradiction_tactic(
+                [f"step{i}"], _witnesses(spec.binders, self.usable[i]), facts)))
+        return exs
+
+    def pass_a(self, goal_ok: bool):
+        out, info = self.runs.run(self.pass_a_examples(goal_ok), PASS_A_RUNS)
+        if info.timed_out:
+            return out, info, goal_ok
+        probe = out.get(("P",), _Outcome())
+        if probe.binder_error:
+            for i in list(self.usable):
                 self.status[i] = "translation_failed"
-                o = next((o for t, o in out.items() if t[0] == "A" and t[1] == i and o.stmt_error), None)
-                self.detail[i].lean_message = o.stmt_error if o else probe.hyp_errors.get(f"step{i}")
-                self.usable.pop(i, None)
-        return out, info, goal_ok
+                self.detail[i].lean_message = probe.binder_error
+            return None, info, goal_ok
+        bad = {int(n[4:]) for n in probe.hyp_errors if n.startswith("step") and n[4:].isdigit()}
+        for (tag, o) in out.items():
+            if tag[0] == "A" and o.stmt_error:
+                bad.add(tag[1])
+        if "margin_goal" in probe.hyp_errors:
+            goal_ok = False
+        bad &= set(self.usable)
+        if not bad:
+            return out, info, goal_ok
+        first = self.pass_a_examples(goal_ok)
+        old_hyps = {ex.tag: {n for n, _ in ex.hyps} for ex in first}
+        for i in bad:  # these lines are not checked (our limitation); the rest is re-run without them
+            self.status[i] = "translation_failed"
+            o = next((o for t, o in out.items() if t[0] == "A" and t[1] == i and o.stmt_error), None)
+            self.detail[i].lean_message = (o.stmt_error if o else probe.hyp_errors.get(f"step{i}")) \
+                or "did not elaborate"
+            self.usable.pop(i, None)
+        bad_names = {f"step{i}" for i in bad}
+        # Re-run only what the bad statements touched (or what Lean did not report); keep the rest.
+        again = [ex for ex in self.pass_a_examples(goal_ok)
+                 if ex.tag not in out or out[ex.tag].state == "unknown" or old_hyps.get(ex.tag, set()) & bad_names]
+        kept = {t: o for t, o in out.items() if not (t[0] == "A" and t[1] in bad)}
+        if again and self.runs.left > 0:
+            out2, info2 = self.runs.run(again, PASS_A_RUNS)
+            kept.update(out2)
+            info.timed_out |= info2.timed_out
+            info.incomplete |= info2.incomplete
+        else:
+            for ex in again:
+                kept[ex.tag] = _Outcome()
+        return kept, info, goal_ok
 
     def excluded(self) -> set[int]:
         """Lines the goal may not be built on: false or unjustified ones, and anything resting on them."""
@@ -1058,6 +1107,7 @@ class _Check:
                 readback=s.readback,
                 status=st,
                 reason=reason_for(st, tactic=d.tactic, depends_on=deps, passes_with=self.passes_with.get(i),
+                                  definition=self.by_definition.get(i, False),
                                   counterexample=self.counterexample.get(i),
                                   inconsistent=d.inconsistent or (self.binders_inconsistent and st == "not_justified"),
                                   relation=self.relation.get(i)),
