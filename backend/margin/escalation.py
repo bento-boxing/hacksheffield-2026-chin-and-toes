@@ -23,6 +23,7 @@ _QUIET = ("verified", "assumption", "note", "unreadable")
 _UNSETTLED = ("not_justified", "translation_failed")
 
 HINTS_IN_LADDER = 3
+_WORKING_HEADING = "My working as I wrote it"
 MAX_WORKING_LINES = 25  # longer proofs: only a window around the escalated line goes into the email
 
 
@@ -249,8 +250,8 @@ def template_email(
 
     facts: list[str] = []
     if s.readback.strip() and not _looks_like_lean(s.readback) and s.readback.strip() != s.student_line.strip():
-        facts.append(f"- How margin read the line: {s.readback.strip()}")
-    facts.append(f"- What it concluded: {_verdict(s)}")
+        facts.append(f"- It read the line as: {s.readback.strip()}")
+    facts.append(f"- Its verdict: {_verdict(s)}")
     if s.reason.strip() and s.reason.strip() != _canned_reason(s) and not _looks_like_lean(s.reason):
         facts.append(f"- Its reason: {s.reason.strip()}")
     if s.counterexample:
@@ -273,7 +274,10 @@ def template_email(
         else:
             para = "I'm not convinced margin is right about this line, but I can't say exactly why."
     else:
-        para = "margin couldn't settle this line on its own, so I'd like a person to look at it."
+        if s.status in _UNSETTLED:
+            para = "margin couldn't settle this line on its own, so I'd like a person to look at it."
+        else:
+            para = "I'd like a person to look at this line as well."
         if message:
             para += "\n\nMy question:\n" + _indent(message)
     parts.append(para)
@@ -282,7 +286,7 @@ def template_email(
 
     _, rows = _working(proof, n)
     shown = "" if len(proof.steps) <= MAX_WORKING_LINES else " (the lines around it)"
-    parts.append(f"My working as I wrote it{shown}, line {n} marked:\n{rows}")
+    parts.append(f"{_WORKING_HEADING}{shown}, line {n} marked:\n{rows}")
 
     parts.append("Thanks," + (f"\n{student_name.strip()}" if student_name.strip() else ""))
     return EmailDraft(subject=subject, body="\n\n".join(parts) + "\n", source="template")
@@ -323,7 +327,7 @@ _POLISH_SYSTEM = (
     "Improve the wording so it reads naturally, politely and briefly, in the student's voice (first person). "
     "Rules: keep every quoted line of the proof, every number and every formula exactly as written; keep the "
     "student's own words exactly; do not add any maths, facts, claims or advice; do not mention Lean or any "
-    "code; keep the numbered list of the student's working at the end unchanged. "
+    "code; do not add a sign-off or a signature (they are added later). "
     "Reply with the email body only, no subject line and no commentary."
 )
 
@@ -396,6 +400,8 @@ def polish_problems(
         problems.append("much longer than the template")
     if _looks_like_lean(body):
         problems.append("contains Lean")
+    if re.search(r"\[[^\]\n]*(name|your|insert)[^\]\n]*\]", body, flags=re.I):
+        problems.append("contains a placeholder")
     s = _find(proof, escalation.step)
     flat = _norm_ws(body)
     if f"line {s.step}" not in flat.lower():
@@ -428,18 +434,23 @@ def _polish(
     context: str,
     student_name: str,
 ) -> EmailDraft | None:
+    # Only the prose goes to the model (it writes 8 tokens/s); the student's working and the sign-off are
+    # re-attached unchanged.
+    head, sep, tail = draft.body.partition(_WORKING_HEADING)
     messages = [
         {"role": "system", "content": _POLISH_SYSTEM},
-        {"role": "user", "content": draft.body},
+        {"role": "user", "content": head.strip()},
     ]
     try:
-        reply = llm.chat(config.TEXT_MODEL, messages, role="ta", options={"num_predict": 600})
+        reply = llm.chat(config.TEXT_MODEL, messages, role="ta", options={"num_predict": 500})
     except Exception as e:  # model down, timeout, bad reply: the template stands
         log.warning("TA email polish failed, keeping the template: %r", e)
         return None
     text = re.sub(r"<think>.*?</think>", "", reply.text, flags=re.S).strip()
     text = re.sub(r"^```\w*\n|\n```$", "", text).strip()
     text = re.sub(r"^subject:.*\n+", "", text, flags=re.I).strip()
+    if sep:
+        text = text + "\n\n" + sep + tail.rstrip("\n")
     problems = polish_problems(text, draft, escalation, proof, proof_title, claim, context, student_name)
     if problems:
         log.info("TA email polish rejected (%.1f s): %s", reply.seconds, "; ".join(problems))

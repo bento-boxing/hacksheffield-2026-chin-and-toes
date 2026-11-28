@@ -208,7 +208,9 @@ def test_template_drops_a_lean_readback():
     proof = demo_proof()
     proof.steps[4].readback = LEAN5
     d = draft_email(Escalation(step=5, trigger="student_dispute"), proof, TITLE)
-    assert "How margin read" not in d.body
+    assert "read the line as" not in d.body
+    assert "- It read the line as: For n ≥ 2 and k = ⌈(n+1)/3⌉" in draft_email(
+        Escalation(step=5, trigger="student_dispute"), demo_proof()).body
     assert_clean(d.body)
 
 
@@ -273,22 +275,42 @@ def test_polish_used_only_when_it_passes(monkeypatch):
     esc, proof, d = demo_draft()
     calls = []
 
+    sent = []
+
     def fake_chat(model, messages, **kw):
         calls.append(kw.get("role"))
-        return llm.LLMReply(text=reply_text, seconds=0.1)
+        sent.append(messages[-1]["content"])
+        return llm.LLMReply(text=edit(messages[-1]["content"]), seconds=0.1)
 
     monkeypatch.setattr(llm, "chat", fake_chat)
-    reply_text = d.body.replace("Hi,", "Hello,")
+
+    def edit(prose):
+        return prose.replace("Hi,", "Hello,")
+
     out = draft_email(esc, proof, TITLE, mode="model")
     assert out.source == "model" and out.body.startswith("Hello,") and out.subject == d.subject
-    reply_text = d.body + "\nThe fix is to start at n = 4.\n"
+    # only the prose went to the model; the working and sign-off come back unchanged, once
+    assert "My working" not in sent[0] and "→ 5." not in sent[0]
+    assert out.body == d.body.replace("Hi,", "Hello,", 1) and out.body.count("→ 5.") == 1
+
+    def edit(prose):  # noqa: F811
+        return prose + "\n\nThe fix is to start at n = 4."
+
     assert draft_email(esc, proof, TITLE, mode="model") == d
-    assert calls == ["ta", "ta"]
+
+    def edit(prose):  # noqa: F811
+        return prose + "\n\nBest wishes,\n[Your Name]"
+
+    assert draft_email(esc, proof, TITLE, mode="model") == d
+    assert calls == ["ta", "ta", "ta"]
     # the default mode never calls the model
     monkeypatch.delenv("MARGIN_TA_EMAIL_MODE", raising=False)
-    assert draft_email(esc, proof, TITLE) == d and len(calls) == 2
+    assert draft_email(esc, proof, TITLE) == d and len(calls) == 3
     monkeypatch.setenv("MARGIN_TA_EMAIL_MODE", "model")
-    reply_text = d.body.replace("Hi,", "Hello,")
+
+    def edit(prose):  # noqa: F811
+        return prose.replace("Hi,", "Hello,")
+
     assert draft_email(esc, proof, TITLE).source == "model"
 
 
