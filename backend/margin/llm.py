@@ -1,6 +1,6 @@
 """The only place that talks to the model server (Ollama at config.MODEL_URL).
 
-Every agent calls `chat`. It always sends "think": false and "stream": false, times the call,
+Every agent calls `chat`. It sends "think": false unless asked otherwise, and "stream": false, times the call,
 and reports it to any registered listener (the run log uses this for the observability panel).
 The models run on CPU: about 8 tokens/s for the text model, so keep prompts and replies short.
 """
@@ -48,13 +48,14 @@ def chat(
     options: dict | None = None,  # Ollama options, e.g. {"temperature": 0, "num_predict": 400}
     keep_alive: int | str | None = None,  # 0 = unload the model straight after this call
     timeout: float = 600,
+    think: bool = False,  # only for models that need their reasoning to work (e.g. a small prover); slow
 ) -> LLMReply:
     if not config.MODEL_URL:
         raise LLMError("MODEL_URL is not set")
     messages = [dict(m) for m in messages]
     if images:
         messages[-1]["images"] = [base64.b64encode(i).decode() for i in images]
-    payload: dict = {"model": model, "messages": messages, "think": False, "stream": False}
+    payload: dict = {"model": model, "messages": messages, "think": bool(think), "stream": False}
     payload["options"] = {"temperature": 0, **(options or {})}
     if format is not None:
         payload["format"] = format

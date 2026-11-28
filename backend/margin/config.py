@@ -37,3 +37,9 @@ TA_EMAIL = os.environ.get("MARGIN_TA_EMAIL", "")
 # Cross-process locks (shared by every worktree on this machine): the model is one CPU, Lean maps 4 GB.
 LOCK_DIR = Path(os.environ.get("MARGIN_LOCK_DIR", "/tmp/margin-locks"))
 MAX_LEAN_PROCESSES = 2
+
+# Experimental, off unless set. A small Lean prover model used as a last resort on lines the fixed tactics
+# cannot close; Lean still has to accept whatever it writes.
+PROVER_MODEL = os.environ.get("MARGIN_PROVER_MODEL", "")
+# Experimental, off unless set. A Lean-specific formaliser to use instead of TEXT_MODEL in the Lean agent.
+FORMALISER_MODEL = os.environ.get("MARGIN_FORMALISER_MODEL", "")
