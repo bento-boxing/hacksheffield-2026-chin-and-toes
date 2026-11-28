@@ -1,0 +1,29 @@
+{
+  "session_id": "s-3f9a2c1e",
+  "student_id": "local",
+  "state": "reading",
+  "message": "",
+  "source": "photo",
+  "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "lines": [],
+  "result": null,
+  "escalations": [],
+  "progress": {
+    "seq": 1,
+    "state": "reading",
+    "agent": "supervisor",
+    "phase": "decision",
+    "message": "Photo received.",
+    "seconds": 0.0
+  },
+  "budget": {
+    "actions_used": 0,
+    "actions_max": 12,
+    "seconds_used": 0.0,
+    "seconds_max": 600
+  },
+  "created_at": "2026-11-29T09:14:02Z",
+  "updated_at": "2026-11-29T09:14:02Z"
+}

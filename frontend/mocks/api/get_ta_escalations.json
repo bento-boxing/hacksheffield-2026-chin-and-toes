@@ -1,0 +1,16 @@
+{
+  "escalations": [
+    {
+      "id": "e-7b21d0aa",
+      "session_id": "s-3f9a2c1e",
+      "student_id": "local",
+      "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+      "step": 5,
+      "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+      "status_of_step": "missing_condition",
+      "trigger": "hints_exhausted",
+      "status": "sent",
+      "updated_at": "2026-11-29T09:23:30Z"
+    }
+  ]
+}

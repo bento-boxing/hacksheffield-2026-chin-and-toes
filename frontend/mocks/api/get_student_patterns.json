@@ -1,0 +1,30 @@
+{
+  "student_id": "local",
+  "mistake_counts": {
+    "hypothesis_out_of_range": 2,
+    "arithmetic_slip": 1
+  },
+  "patterns": [
+    {
+      "mistake_type": "hypothesis_out_of_range",
+      "label": "Using a hypothesis outside its range",
+      "count": 2,
+      "spotted": true,
+      "message": "Pattern spotted: this is the 2nd time a hypothesis was used outside the range it covers.",
+      "practice_questions": [
+        "Prove by strong induction that every n ≥ 2 is a product of primes. Before each use of the hypothesis, write down the value you use it at and check it is in range.",
+        "S(1) = 1 and S(n) = S(⌈n/2⌉) + 1. Prove S(n) ≤ 2 log₂ n for n ≥ 2. For which n does your inductive step call S(1)?"
+      ]
+    },
+    {
+      "mistake_type": "arithmetic_slip",
+      "label": "An arithmetic slip in an equation",
+      "count": 1,
+      "spotted": false,
+      "message": "",
+      "practice_questions": []
+    }
+  ],
+  "hints_used_total": 3,
+  "ladders_started": 1
+}
