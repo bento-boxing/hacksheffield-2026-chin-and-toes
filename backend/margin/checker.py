@@ -11,6 +11,7 @@ At most three Lean runs per proof:
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from .schemas import TACTICS, CheckResult, ProofSpec, Status, StepDetail, StepRe
 # ---------------------------------------------------------------- Lean text
 
 OPTIONS = """set_option autoImplicit false
+set_option linter.all false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false
@@ -45,7 +47,7 @@ MACROS = r"""macro "margin_side" : tactic => `(tactic| first
 
 macro "margin_core" : tactic => `(tactic| first
   | (norm_num; done; trace "MARGIN:norm_num")
-  | (ring; done; trace "MARGIN:ring")
+  | (ring1; trace "MARGIN:ring")
   | (omega; trace "MARGIN:omega")
   | (linarith; trace "MARGIN:linarith")
   | (positivity; trace "MARGIN:positivity")
@@ -56,17 +58,17 @@ macro "margin_core" : tactic => `(tactic| first
       | refine mul_left_cancel₀ (‹_› : (_ : ℤ) ≠ 0) ?_
       | refine mul_left_cancel₀ (‹_› : (_ : ℕ) ≠ 0) ?_);
      (try ring_nf); (try ring_nf at *); (first | assumption | linarith); trace "MARGIN:cancel")
-  | (field_simp; ring; done; trace "MARGIN:field_simp")
+  | (field_simp; ring1; trace "MARGIN:field_simp")
   | (have : (0:ℝ) < Real.log 2 := Real.log_pos (by norm_num);
      simp (disch := positivity) only [Real.logb, Real.log_mul, Real.log_div, Real.log_sqrt, Real.log_pow];
-     field_simp; ring; done; trace "MARGIN:log")
+     field_simp; ring1; trace "MARGIN:log")
   | (gcongr <;> margin_side; done; trace "MARGIN:log")
-  | ((set_option maxHeartbeats 40000 in nlinarith); trace "MARGIN:nlinarith")
+  | ((set_option maxHeartbeats 20000 in nlinarith); trace "MARGIN:nlinarith")
   | (decide; trace "MARGIN:decide")
   -- entries that rewrite with every hypothesis come last: a looping rewrite aborts the whole cascade
-  | (push_cast [*] <;> first
+  | ((push_cast [*] <;> (first
       | (refine le_trans (add_le_add ‹_› le_rfl) ?_; gcongr <;> margin_side)
-      | (refine le_trans ‹_› ?_; gcongr <;> margin_side); done; trace "MARGIN:log")
+      | (refine le_trans ‹_› ?_; gcongr <;> margin_side))); done; trace "MARGIN:log")
   | (apply_assumption <;> norm_num [*]; done; trace "MARGIN:hypothesis")
   | (norm_num [*]; done; trace "MARGIN:norm_num")
   | (simp_all; done; trace "MARGIN:simp"))
@@ -88,7 +90,7 @@ def _consistency_tactic(name: str) -> str:
     """Try to derive False from an assumption: instantiate it at small values, then the general cascade."""
     alts = [f"(have margin_w := {name} {v}; norm_num [*] at margin_w; (first | done | omega | linarith))"
             for v in (0, 1, 2, 3)]
-    return "first | " + " | ".join(alts) + " | margin_auto"
+    return "first | " + " | ".join(alts) + " | (linarith; done) | (simp_all; done)"
 
 
 class _File:
@@ -138,8 +140,17 @@ class _Outcome:
         return None
 
 
+RUN_LOG: list[float] = []  # seconds of each Lean run in this process (for measurements)
+
+
 def _run(f: _File, timeout: float = 240) -> tuple[dict, object]:
-    run = run_lean(f.source(), timeout=timeout)
+    src = f.source()
+    dump = os.environ.get("MARGIN_CHECKER_DUMP")
+    if dump:
+        with open(os.path.join(dump, f"pass_{len(RUN_LOG)}.lean"), "w", encoding="utf-8") as fh:
+            fh.write(src)
+    run = run_lean(src, timeout=timeout)
+    RUN_LOG.append(run.seconds)
     out: dict = {}
     for role in f.roles.values():
         out.setdefault(role[0], _Outcome())
