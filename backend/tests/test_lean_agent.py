@@ -363,3 +363,16 @@ def test_model_formalises_sgt_w3_q2():
     claims = [s for s in spec.steps if s.kind in ("claim", "assumption")]
     assert sum(1 for s in claims if s.lean) >= len(claims) - 1
     assert spec.steps[3].kind == "assumption"
+
+
+@pytest.mark.model
+@pytest.mark.lean
+def test_model_formalises_demo():
+    if not _model_available():
+        pytest.skip("no model or no lake")
+    lines, ctx, claim = load("demo_q1iii_tidy")
+    spec = formalise(lines, ctx, claim)
+    assert spec.source == "model" and all(s.lean for s in spec.steps)
+    assert [s.kind for s in spec.steps] == ["claim", "assumption"] + ["claim"] * 6
+    assert spec.steps[1].lean == "∀ k : ℕ, 2 ≤ k → k ≤ n → (T k : ℝ) ≤ 2 * Real.logb 2 k"
+    assert spec.steps[4].lean == "(T ((n + 1 + 2) / 3 : ℕ) : ℝ) ≤ 2 * Real.logb 2 ((n + 1 + 2) / 3 : ℕ)"
