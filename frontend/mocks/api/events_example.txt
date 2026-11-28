@@ -1,0 +1,65 @@
+# Server-sent events from GET /sessions/s-3f9a2c1e/events after POST /lines (one run).
+# Each event is 'id: <seq>' + 'data: <json>' + a blank line. Lines starting with ':' are keepalive comments.
+# The stream ends after phase 'finished': call EventSource.close() then.
+
+id: 28667750000
+data: {"seq": 28667750000, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Lines confirmed: turning them into Lean (this can take a few minutes).", "seconds": 0.0}
+
+id: 28667750001
+data: {"seq": 28667750001, "state": "formalising", "agent": "lean", "phase": "start", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 0.0}
+
+id: 28667750002
+data: {"seq": 28667750002, "state": "formalising", "agent": "lean", "phase": "heartbeat", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 1.0}
+
+id: 28667750003
+data: {"seq": 28667750003, "state": "formalising", "agent": "lean", "phase": "heartbeat", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 2.0}
+
+: keepalive
+
+id: 28667750004
+data: {"seq": 28667750004, "state": "formalising", "agent": "lean", "phase": "end", "message": "Lines turned into Lean.", "seconds": 2.2}
+
+id: 28667750005
+data: {"seq": 28667750005, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Some lines could not be turned into Lean: trying those once more.", "seconds": 0.0}
+
+id: 28667750006
+data: {"seq": 28667750006, "state": "formalising", "agent": "lean", "phase": "start", "message": "Trying the lines we could not translate once more...", "seconds": 0.0}
+
+id: 28667750007
+data: {"seq": 28667750007, "state": "formalising", "agent": "lean", "phase": "heartbeat", "message": "Trying the lines we could not translate once more...", "seconds": 1.0}
+
+id: 28667750008
+data: {"seq": 28667750008, "state": "formalising", "agent": "lean", "phase": "heartbeat", "message": "Trying the lines we could not translate once more...", "seconds": 2.0}
+
+id: 28667750009
+data: {"seq": 28667750009, "state": "formalising", "agent": "lean", "phase": "end", "message": "Lines turned into Lean.", "seconds": 2.2}
+
+id: 28667750010
+data: {"seq": 28667750010, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Every line is ready: checking them with Lean.", "seconds": 0.0}
+
+id: 28667750011
+data: {"seq": 28667750011, "state": "checking", "agent": "checker", "phase": "start", "message": "Checking every line with Lean...", "seconds": 0.0}
+
+id: 28667750012
+data: {"seq": 28667750012, "state": "checking", "agent": "checker", "phase": "end", "message": "All lines checked.", "seconds": 0.0}
+
+id: 28667750013
+data: {"seq": 28667750013, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for patterns in your mistakes.", "seconds": 0.0}
+
+id: 28667750014
+data: {"seq": 28667750014, "state": "checking", "agent": "memory", "phase": "start", "message": "Updating your mistake patterns...", "seconds": 0.0}
+
+id: 28667750015
+data: {"seq": 28667750015, "state": "checking", "agent": "memory", "phase": "end", "message": "Patterns updated.", "seconds": 0.0}
+
+id: 28667750016
+data: {"seq": 28667750016, "state": "checking", "agent": "memory", "phase": "end", "message": "Pattern spotted: this is the 2nd time a hypothesis was used outside the range it covers.", "seconds": 0.0}
+
+id: 28667750017
+data: {"seq": 28667750017, "state": "checking", "agent": "supervisor", "phase": "decision", "message": "Looking for lines your TA should see.", "seconds": 0.0}
+
+id: 28667750018
+data: {"seq": 28667750018, "state": "done", "agent": "supervisor", "phase": "decision", "message": "Done.", "seconds": 0.0}
+
+id: 28667750019
+data: {"seq": 28667750019, "state": "done", "agent": "supervisor", "phase": "finished", "message": "Done.", "seconds": 0.0}

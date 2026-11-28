@@ -1,0 +1,197 @@
+{
+  "session_id": "s-3f9a2c1e",
+  "student_id": "local",
+  "state": "done",
+  "message": "",
+  "source": "photo",
+  "title": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "context": "T(1) = 1, T(n) = T(⌈n/3⌉) + 1",
+  "claim": "T(n) ≤ 2 log₂ n for all n ≥ 2",
+  "lines": [
+    {
+      "n": 1,
+      "text": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 2,
+      "text": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 3,
+      "text": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 4,
+      "text": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 5,
+      "text": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 6,
+      "text": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 7,
+      "text": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    },
+    {
+      "n": 8,
+      "text": "So T(n+1) ≤ 2 log₂(n+1), which completes the induction.",
+      "flag": null,
+      "page": 1,
+      "unreadable": false
+    }
+  ],
+  "result": {
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
+        "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2, and 2 log₂ 2 = 2, so T(2) ≤ 2 log₂ 2",
+        "status": "verified",
+        "reason": "Log rules.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      },
+      {
+        "step": 2,
+        "student_line": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
+        "readback": "Assume n ≥ 2 and, for every k with 2 ≤ k ≤ n, T(k) ≤ 2 log₂ k",
+        "status": "assumption",
+        "reason": "This is your assumption. It is taken as given.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      },
+      {
+        "step": 3,
+        "student_line": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
+        "readback": "For n ≥ 2: T(n+1) = T(⌈(n+1)/3⌉) + 1",
+        "status": "verified",
+        "reason": "Uses an earlier line, and its conditions hold.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      },
+      {
+        "step": 4,
+        "student_line": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
+        "readback": "For n ≥ 2: ⌈(n+1)/3⌉ ≤ n",
+        "status": "verified",
+        "reason": "Integer arithmetic.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      },
+      {
+        "step": 5,
+        "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
+        "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+        "status": "missing_condition",
+        "reason": "This only holds when n >= 3. For example it fails at n = 2: left side is 1, right side is 0.",
+        "counterexample": "n = 2: left side is 1, right side is 0",
+        "passes_with": "n >= 3",
+        "hints": [
+          "Check the range of k for which you are allowed to use the induction hypothesis.",
+          "The hypothesis needs k ≥ 2. What is k = ⌈(n+1)/3⌉ when n = 2?",
+          "When n = 2 you get k = 1, and T(1) = 1 is bigger than 2 log₂ 1 = 0. Which values of n does your inductive step really cover?"
+        ],
+        "depends_on": []
+      },
+      {
+        "step": 6,
+        "student_line": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
+        "readback": "⌈(n+1)/3⌉ ≤ (n+3)/3, so T(n+1) = T(k) + 1 ≤ 2 log₂ k + 1 ≤ 2 log₂((n+3)/3) + 1",
+        "status": "verified",
+        "reason": "A valid step, but it rests on line 5, which has a problem.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": [
+          5
+        ]
+      },
+      {
+        "step": 7,
+        "student_line": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
+        "readback": "For n ≥ 2: √2 (n+3) ≤ 3(n+1), hence 2 log₂((n+3)/3) + 1 ≤ 2 log₂(n+1)",
+        "status": "verified",
+        "reason": "Log rules.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      },
+      {
+        "step": 8,
+        "student_line": "So T(n+1) ≤ 2 log₂(n+1), which completes the induction.",
+        "readback": "T(n+1) ≤ 2 log₂(n+1)",
+        "status": "verified",
+        "reason": "Follows from the lines above by combining inequalities.",
+        "counterexample": null,
+        "passes_with": null,
+        "hints": [],
+        "depends_on": []
+      }
+    ],
+    "reaches_claim": true,
+    "proved_under": [
+      "n >= 3"
+    ],
+    "goal_readback": "T(n+1) ≤ 2 log₂(n+1)"
+  },
+  "escalations": [
+    {
+      "id": "e-7b21d0aa",
+      "session_id": "s-3f9a2c1e",
+      "step": 5,
+      "trigger": "hints_exhausted",
+      "status": "offered",
+      "student_message": "",
+      "draft": null,
+      "to": "",
+      "mailto": null,
+      "eml": null,
+      "ta_note": null,
+      "created_at": "2026-11-29T09:21:40Z",
+      "updated_at": "2026-11-29T09:21:40Z"
+    }
+  ],
+  "progress": null,
+  "budget": {
+    "actions_used": 3,
+    "actions_max": 12,
+    "seconds_used": 89.9,
+    "seconds_max": 600
+  },
+  "created_at": "2026-11-29T09:14:02Z",
+  "updated_at": "2026-11-29T09:21:40Z"
+}
