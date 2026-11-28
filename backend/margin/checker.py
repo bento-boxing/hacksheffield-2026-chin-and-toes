@@ -75,10 +75,18 @@ macro "margin_core" : tactic => `(tactic| first
      simp (disch := positivity) only [Real.logb, Real.log_mul, Real.log_div, Real.log_sqrt, Real.log_pow];
      field_simp; ring1; trace "MARGIN:log")
   | (gcongr <;> margin_side; done; trace "MARGIN:log")
+  -- an inequality between logs of numbers, e.g. 2 ≤ 2 log₂ 3: unfold logb, clear log 2, compare the logs
+  | (have : (0:ℝ) < Real.log 2 := Real.log_pos (by norm_num);
+     simp only [Real.logb]; field_simp; gcongr <;> margin_side; done; trace "MARGIN:log")
   | ((set_option maxHeartbeats 20000 in nlinarith); trace "MARGIN:nlinarith")
   | (decide; trace "MARGIN:decide")
   -- entries that rewrite with every hypothesis come last: a looping rewrite aborts the whole cascade
   | ((push_cast [*] <;> (first
+      | (refine le_trans (add_le_add ‹_› le_rfl) ?_; gcongr <;> margin_side)
+      | (refine le_trans ‹_› ?_; gcongr <;> margin_side))); done; trace "MARGIN:log")
+  -- the same without conditional rewrites: once a line like 2 ≤ ⌈(n+1)/3⌉ is known, `[*]` would unfold the
+  -- recurrence one level further and the earlier line no longer matches
+  | ((push_cast (disch := fail) [*] <;> (first
       | (refine le_trans (add_le_add ‹_› le_rfl) ?_; gcongr <;> margin_side)
       | (refine le_trans ‹_› ?_; gcongr <;> margin_side))); done; trace "MARGIN:log")
   | (apply_assumption <;> norm_num [*]; done; trace "MARGIN:hypothesis")
@@ -287,10 +295,22 @@ class _Runs:
         return out, info
 
 
+class LeanUnavailable(RuntimeError):
+    """Lean (or our tactic macros) does not work on this machine: checks would all come out unchecked."""
+
+
 def warm_up() -> float:
-    """Run a trivial Lean file once (about 25 s when cold), so the first real check does not pay for it.
-    Safe to call at server start-up; returns the seconds taken."""
-    run = run_lean(HEADER + "example : (1 : ℕ) + 1 = 2 := by norm_num\n", timeout=LEAN_TIMEOUT)
+    """Run a trivial check once (about 25 s when cold), so the first real check does not pay for it, and
+    to prove Lean works. Call at server start-up.
+
+    Returns the seconds taken. Raises LeanUnavailable unless the run was clean: no timeout, exit code 0, no
+    error, and the cascade's own trace came back (so mathlib loaded and our macros compiled)."""
+    run = run_lean(PREAMBLE + "example : (1 : ℕ) + 1 = 2 := by margin_auto\n", timeout=LEAN_TIMEOUT)
+    traced = any(m.severity == "information" and "MARGIN:" in m.text for m in run.messages)
+    if run.timed_out or run.exit_code != 0 or run.errors or not traced:
+        why = "timed out" if run.timed_out else (
+            run.errors[0].text if run.errors else (run.raw or f"exit code {run.exit_code}, no result"))
+        raise LeanUnavailable(f"Lean warm-up failed: {why[:500]}")
     return run.seconds
 
 

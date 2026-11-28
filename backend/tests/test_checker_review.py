@@ -566,3 +566,35 @@ def test_demo_line_one_uses_the_definition():
     r = run(ProofSpec(**fx["spec"]))
     assert r.steps[0].reason == "Uses the definition, and its conditions hold."
     assert r.steps[0].detail.tactic == "hypothesis"
+
+
+# ---------------------------------------------------------------- warm-up and the corrected demo
+
+
+@pytest.mark.parametrize("fake_run", [
+    LeanRun(exit_code=1, raw="error: unknown package 'mathlib'"),  # a broken Lean folder
+    LeanRun(exit_code=-1, timed_out=True),
+    LeanRun(exit_code=0),  # said nothing at all
+    LeanRun(exit_code=1, messages=[LeanMessage("error", 40, 0, "unknown tactic")]),  # macros broken
+])
+def test_warm_up_fails_unless_lean_really_works(monkeypatch, fake_run):
+    monkeypatch.setattr(checker, "run_lean", lambda src, timeout=0: fake_run)
+    with pytest.raises(checker.LeanUnavailable):
+        checker.warm_up()
+
+
+def test_warm_up_returns_seconds_when_clean(monkeypatch):
+    ok = LeanRun(exit_code=0, seconds=3.5, messages=[LeanMessage("information", 70, 0, "MARGIN:norm_num")])
+    monkeypatch.setattr(checker, "run_lean", lambda src, timeout=0: ok)
+    assert checker.warm_up() == 3.5
+
+
+def test_fixed_demo_fixture_matches_its_transcription():
+    fx = json.loads((PROOFS / "demo_q1iii_fixed.json").read_text())
+    tr = json.loads((PROOFS.parent / "transcriptions" / "demo_q1iii_fixed.json").read_text())
+    assert fx["lines"] == tr["lines"]
+    assert [(e["step"], e["status"]) for e in fx["expected"]] == [(e["step"], e["status"]) for e in tr["expected"]]
+    assert fx["expected_summary"] == tr["expected_summary"]
+    assert "(hn : 2 ≤ n)" in fx["spec"]["binders"]
+    ih = fx["spec"]["steps"][2]
+    assert ih["kind"] == "assumption" and ih["lean"].startswith("3 ≤ n ∧ ∀ k : ℕ, 2 ≤ k → k ≤ n →")
