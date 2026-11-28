@@ -894,8 +894,16 @@ class Supervisor:
             self._log(sid, run=s.run, by="student", observed=f"{len(new_lines)} lines submitted at the confirm step",
                       decision="confirm", why="the student confirmed the lines: the check may start",
                       message=f"{sum(1 for ln in new_lines if ln.unreadable)} marked unreadable")
+            if self._busy():
+                self.events.emit(sid, s.state, "supervisor", "decision",
+                                 "Another proof is being checked: yours is next.")
             self.start_run(sid)
             return s
+
+    def _busy(self) -> bool:
+        """Is another run going? (Runs happen one at a time, so a new one would wait.)"""
+        with self._active_lock:
+            return any(not f.done() for f in self._active.values())
 
     def check_sync(self, lines: list[str], context: str = "", claim: str = "", student_id: str = "local",
                    title: str = "") -> Session:
@@ -1033,7 +1041,9 @@ class Supervisor:
                          observed=f"escalation {eid} {e.status}, no draft",
                          why="the student opened the offer: write the draft now")
             try:
-                r = self.call(sid, "escalation", "draft_email", self.agents.draft_email, esc, s.result, s.title,
+                # The title defaults to the claim; pass it only when it is a real name, or the email says it twice.
+                title = s.title if s.title.strip() != s.claim.strip() else ""
+                r = self.call(sid, "escalation", "draft_email", self.agents.draft_email, esc, s.result, title,
                               claim=s.claim, context=s.context, timeout=self.agent_timeout, state=s.state,
                               expect=EmailDraft)
                 draft = r.value

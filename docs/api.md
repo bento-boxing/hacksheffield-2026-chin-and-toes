@@ -53,7 +53,8 @@ Every error is an HTTP status with `{"detail": "<a sentence safe to show the stu
 
 - No check runs before the student has confirmed the lines (`POST /sessions/{id}/lines`).
 - An escalation cannot be sent before the student has opened it, which is when its draft is written.
-- A TA override needs a non-empty note, and only works on an escalation the student has sent.
+- A TA override needs a non-empty note, and only works on an escalation the student has sent, for the proof as
+  it was checked (re-checking makes a sent escalation `stale`).
 
 ---
 
@@ -92,8 +93,8 @@ The frontend can replace its whole copy of the session with each response.
 | `lines` | The lines to confirm (while `awaiting_confirmation`), afterwards the confirmed lines. See "Line". |
 | `result` | `null` until the check is done. Then the check result (see "Check result"). |
 | `escalations` | Escalation offers and their progress, oldest first. See "Escalation". |
-| `progress` | While an agent runs: the latest event (same shape as a server-sent event). `null` when idle. Lets the UI poll instead of streaming. |
-| `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. |
+| `progress` | While a run is going (or queued): the latest event (same shape as a server-sent event). `null` when idle. Lets the UI poll instead of streaming. **It can already be an object in the response to `POST /sessions` (photo) and `POST /lines`**, because the run starts at once. |
+| `budget` | The supervisor's step budget for the current run: agent actions used out of the maximum, and wall-clock seconds used out of the maximum. For the progress / observability panel. The clock starts when the run actually starts (a run queued behind another proof shows `seconds_used: 0`). Only the agent actions (`read`, `formalise`, `reformalise`, `golden`, `check`) count; updating memory and making TA offers are bookkeeping and always run. |
 
 ### Session states
 
@@ -114,7 +115,8 @@ any running state ──▶ failed   (message says why; POST /lines again to ret
 | `failed` | Something could not be done. `message` says what, in student words; `lines` are kept. | `message`, and the confirm screen again so the student can retry. |
 
 A session survives a backend restart. A run that was interrupted by a restart is picked up again where it
-stopped.
+stopped. If a session file is ever damaged, the session comes back as `failed` with the message "Something went
+wrong on our side with this proof. Your lines are saved: press Check to try again." and its lines kept.
 
 ### Line
 
@@ -227,7 +229,7 @@ their own mail app. margin itself never sends email (it works with Wi-Fi off).
 | Field | Meaning |
 | --- | --- |
 | `trigger` | `hints_exhausted` (stuck after 3 hints), `student_dispute`, or `not_justified_after_retries`. |
-| `status` | `offered` → `opened` (draft written) → `sent` (handed to the mail app) → `resolved` (the TA overrode the verdict). |
+| `status` | `offered` → `opened` (draft written) → `sent` (handed to the mail app) → `resolved` (the TA overrode the verdict). A `sent` escalation becomes `stale` when the student re-checks the proof (`POST /lines`): its line number may now mean a different line, so the TA can no longer act on it. Show it greyed out ("You changed this proof after asking"). |
 | `student_message` | What the student wrote when disputing. |
 | `draft` | `null` until opened. Then `{"subject": "...", "body": "..."}`: the student reviews and edits it. |
 | `to` | The TA's address. May be `""`: the student fills it in. |
@@ -260,7 +262,8 @@ Start a session. **Frontend calls it** when the student submits a photo, or type
 ```
 → `201` Session in state `awaiting_confirmation` (typed lines are confirmed like photo lines).
 
-Errors: `400` no images / no lines, `413` too big or too many, `415` not an image.
+Errors: `400` no images / no lines, or a line (or `context`, `claim`, `title`) that is not a string; `413` an
+image over 10 MB or more than 6 images (`{"detail": "Please upload at most 6 photos."}`); `415` not an image.
 
 Mocks: `post_sessions_photo.json` (reading), `get_session_awaiting_confirmation.json`.
 
@@ -289,16 +292,19 @@ data: {"seq": 7, "state": "formalising", "agent": "lean", "phase": "heartbeat", 
 
 | Field | Meaning |
 | --- | --- |
-| `seq` | 1, 2, 3, ... per session. Reconnecting with `Last-Event-ID` (EventSource does this) or `?after=<seq>` skips events already seen. |
+| `seq` | A number that increases with every event of a session, also across a backend restart (it is large, e.g. `28667203024`: do not assume it starts at 1). The `id:` line carries the same number. Reconnecting with `Last-Event-ID` (EventSource does this) or `?after=<seq>` skips events already seen. |
 | `state` | The session state when the event was sent. |
 | `agent` | `supervisor`, `vision`, `lean`, `checker`, `tutor`, `escalation` or `memory`. |
 | `phase` | `start` (an agent began), `heartbeat` (still running, every 3 s), `end` (finished), `decision` (the supervisor chose what to do next; `message` says what and why), `error` (an agent failed; `message` is student-safe), `finished` (the session is at rest; **call `close()`**, or the browser reconnects). |
 | `message` | One sentence for the progress display. |
 | `seconds` | Seconds since this agent's action started (0 for `decision`/`finished`). |
 
-The stream replays this run's events from the start, then follows live ones, and ends with `finished` once the
-supervisor's run is over and the session is in `awaiting_confirmation`, `done` or `failed`. Connecting to a session at rest gives just
-`finished`. A comment line (`: keepalive`) is sent when nothing else has been sent for a few seconds.
+While a run is going, the stream replays **the current run's** events from its start (never an earlier run's:
+after photo → confirm, the stream starts with the check run's first event, not the reading run's `finished`), then
+follows live ones, and ends with exactly one `finished` once the run is over. Connecting to a session at rest
+(`awaiting_confirmation`, `done` or `failed`, nothing running) gives exactly one fresh `finished` event, with its
+own id. So: open a new `EventSource` after each `POST /sessions` and `POST /lines`, and close it on `finished`.
+A comment line (`: keepalive`) is sent when nothing else has been sent for a few seconds.
 
 Example: `frontend/mocks/api/events_example.txt`.
 
@@ -315,7 +321,12 @@ Lines are numbered 1..N in the order given; the student may edit, add or delete 
 back: confirming is the student's answer to them. `"unreadable": true` keeps a line in place without checking it.
 
 → `202` Session in state `formalising`. Stream `/events` or poll until `done` or `failed`. A re-check clears
-the previous result, hints and offers of this session.
+the previous result, hints, and offers or drafts not yet sent; a sent escalation becomes `stale`; a resolved one
+is kept as history.
+
+A hint, stuck, dispute, open or TA override that was already in progress when the student re-checks is refused
+with `409` ("This proof is being checked again. Please wait for the new result.") rather than applied to the
+new check.
 
 Errors: `400` no lines or an empty line that is not marked unreadable; `409` while `reading`, `formalising` or
 `checking`.
@@ -391,13 +402,21 @@ open `mailto` (`window.location.href = mailto`) and offer `eml` as a download.
 Body: optional `{"to": "..."}`. → `200` Escalation with `status: "sent"`, `mailto` and `eml`. The TA inbox
 lists it from now on.
 
-Errors: `404`; `409` **not opened yet** (the student has not seen the draft).
+`to` may be a bare address or `TA Name <ta@uni.ac.uk>`; it may be empty (the student fills it in in their mail
+app). `eml` is UTF-8 text exactly as the email library wrote it: headers may be encoded (`=?utf-8?b?...?=`) and a
+body with very long lines may be quoted-printable or base64. Save it as-is (e.g. a `Blob` with type
+`message/rfc822`, file name `question.eml`); do not parse or re-encode it.
+
+Errors: `400` the address is not an email address (`detail`: "That does not look like an email address. Please
+check the To field."; the escalation stays `opened`); `404`; `409` **not opened yet** (the student has not seen
+the draft); `503` the email could not be prepared (safe to retry).
 
 Mock: `post_escalation_send.json`.
 
 ### GET /ta/escalations
 
-The TA inbox: every sent or resolved escalation, newest first. **Frontend calls it** on the TA screen.
+The TA inbox: every sent, resolved or stale escalation, newest first. **Frontend calls it** on the TA screen.
+For a `stale` item `student_line` is `""` and `status_of_step` is `null` (the student has changed the proof).
 
 → `200`
 ```json
@@ -422,7 +441,8 @@ Never shown to the student. **Frontend calls it** when the TA opens an inbox ite
 ```
 `steps` is the student's whole result, for context.
 
-Errors: `404`.
+Errors: `404` no such escalation, or one the student has not sent (the TA never sees an unsent draft); `409`
+the student has changed the proof since sending it (`stale`, or a resolved one from an earlier check).
 
 Mock: `get_ta_escalation.json`.
 
@@ -438,7 +458,11 @@ The TA accepts the line. **Frontend calls it** when the TA presses "This step is
 lines' `depends_on` (their reasons are rewritten), and `proved_under` is recomputed. No Lean run. The student's
 session shows this on its next `GET`.
 
-Errors: `400` **empty note**; `404`; `409` the escalation has not been sent, or is already resolved.
+The accepted line's `counterexample`, `passes_with` and `depends_on` are cleared (the TA has judged the line
+as a whole).
+
+Errors: `400` **empty note**; `404` no such escalation; `409` the escalation has not been sent yet (offered or
+opened), is already resolved, is `stale`, or the student is re-checking the proof right now.
 
 Mocks: `post_ta_override.json`, then `get_session_resumed.json` (the student's view afterwards).
 
@@ -475,9 +499,10 @@ outcome) and every agent action the student or TA caused. **Frontend calls it** 
 | `outcome` | `ok`, `fallback` (a deterministic fallback was used), `error` (failed; the session shows a safe message), `timeout`, `skipped`. |
 | `source` | Where the answer came from: `model`, `template`, `golden`, `fallback`, `code`, or `null`. |
 | `seconds`, `model_calls`, `tokens`, `retries`, `critic_rejections`, `cache_hits`, `lean_runs` | Cost of the action. `retries` = extra model calls inside the agent (e.g. Lean repairs). |
-| `message` | One line on the result, for the panel. |
+| `message` | One line on the result, for the panel. Safe to show: on a failure it names the kind and the error class (e.g. `"error: NotImplementedError"`, `"timeout: TimeoutError"`), never the error text, Lean output or a stack trace. The raw text is kept only in the backend's own `runlog.jsonl`. |
 
-`totals` sums the entries per agent. Mock: `get_session_log.json`.
+`totals` sums the entries per agent; its keys are agent names (`vision`, `lean`, `checker`, `memory`, `tutor`,
+`escalation`), present only for agents that ran. Mock: `get_session_log.json`.
 
 ### GET /students/{student_id}/patterns
 

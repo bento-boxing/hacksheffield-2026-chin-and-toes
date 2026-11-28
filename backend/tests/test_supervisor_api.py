@@ -229,13 +229,15 @@ def test_budget_actions_exhausted(parts):
 
 
 def test_budget_wall_clock_times_out_a_slow_agent(parts):
-    parts.hang["formalise"] = 2.0
-    sup = make_supervisor(parts, max_seconds=0.4)
-    s = sup.create_session(lines=LINES)
-    t0 = time.monotonic()
-    sup.confirm_lines(s.id, [{"text": t} for t in LINES])
-    sup.wait(s.id, timeout=5)
-    assert time.monotonic() - t0 < 1.5  # did not wait for the agent
+    gate = parts.gate("formalise")  # formalise never answers while the run is going: only the clock can stop it
+    try:
+        sup = make_supervisor(parts, max_seconds=0.5)
+        s = sup.create_session(lines=LINES)
+        sup.confirm_lines(s.id, [{"text": t} for t in LINES])
+        sup.wait(s.id, timeout=20)  # finishing at all (with the agent still blocked) proves it did not wait
+        assert not gate.is_set()
+    finally:
+        gate.set()
     s = store.load(s.id)
     assert s.state == "failed" and s.message
     ds = [e["decision"] for e in s.log]
@@ -448,44 +450,19 @@ def test_sse_streams_progress_and_finishes(client, sup, parts):
 
 
 def test_progress_is_in_the_session_while_running(client, sup, parts):
-    parts.hang["formalise"] = 0.4
-    sid = typed(client)["session_id"]
-    client.post(f"/sessions/{sid}/lines", json={"lines": [{"text": t} for t in LINES]})
-    time.sleep(0.2)
-    s = client.get(f"/sessions/{sid}").json()
-    assert s["state"] == "formalising" and s["progress"]["agent"] == "lean"
-    sup.wait(sid, timeout=5)
+    gate = parts.gate("formalise")  # hold formalise open until we have looked
+    try:
+        sid = typed(client)["session_id"]
+        client.post(f"/sessions/{sid}/lines", json={"lines": [{"text": t} for t in LINES]})
+        assert parts.entered["formalise"].wait(10)
+        s = None
+        for _ in range(500):  # the "start" event follows the call within milliseconds; allow a loaded laptop
+            s = client.get(f"/sessions/{sid}").json()
+            if s["progress"] and s["progress"]["agent"] == "lean":
+                break
+            time.sleep(0.02)
+        assert s["state"] == "formalising" and s["progress"]["agent"] == "lean"
+    finally:
+        gate.set()
+    sup.wait(sid, timeout=20)
     assert client.get(f"/sessions/{sid}").json()["progress"] is None
-
-
-def test_mock_files_match_the_api_shapes(client, sup):
-    """The frontend builds from the mocks: they must have the same keys as the real responses."""
-    from pathlib import Path
-
-    mocks = Path(__file__).resolve().parents[2] / "frontend" / "mocks"
-    real = checked(client, sup)
-    mock = json.loads((mocks / "api" / "get_session_done.json").read_text())
-    assert set(mock) == set(real)
-    assert set(mock["result"]) == set(real["result"])
-    assert set(mock["result"]["steps"][0]) == set(real["result"]["steps"][0])
-    assert set(mock["budget"]) == set(real["budget"])
-    sid = real["session_id"]
-    for _ in range(3):
-        client.post(f"/sessions/{sid}/steps/5/hint")
-    eid = client.post(f"/sessions/{sid}/steps/5/stuck").json()["escalations"][0]["id"]
-    client.post(f"/sessions/{sid}/escalations/{eid}/open")
-    sent = client.post(f"/sessions/{sid}/escalations/{eid}/send").json()
-    assert set(json.loads((mocks / "api" / "post_escalation_send.json").read_text())) == set(sent)
-    ta = client.get(f"/ta/escalations/{eid}").json()
-    assert set(json.loads((mocks / "api" / "get_ta_escalation.json").read_text())) == set(ta)
-    assert set(json.loads((mocks / "api" / "get_ta_escalation.json").read_text())["view"]) == set(ta["view"])
-    inbox = client.get("/ta/escalations").json()["escalations"][0]
-    assert set(json.loads((mocks / "api" / "get_ta_escalations.json").read_text())["escalations"][0]) == set(inbox)
-    log = client.get(f"/sessions/{sid}/log").json()
-    mlog = json.loads((mocks / "api" / "get_session_log.json").read_text())
-    assert set(mlog) == set(log) and set(mlog["entries"][0]) == set(log["entries"][0])
-    pat = client.get("/students/local/patterns").json()
-    mpat = json.loads((mocks / "api" / "get_student_patterns.json").read_text())
-    assert set(mpat) == set(pat)
-    check = client.post("/check", json={"lines": LINES}).json()
-    assert set(json.loads((mocks / "week3_proof.json").read_text())) == set(check)

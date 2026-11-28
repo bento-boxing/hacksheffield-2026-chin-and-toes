@@ -10,7 +10,14 @@
   "lines": [],
   "result": null,
   "escalations": [],
-  "progress": null,
+  "progress": {
+    "seq": 1,
+    "state": "reading",
+    "agent": "supervisor",
+    "phase": "decision",
+    "message": "Photo received.",
+    "seconds": 0.0
+  },
   "budget": {
     "actions_used": 0,
     "actions_max": 12,

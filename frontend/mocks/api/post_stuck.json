@@ -187,7 +187,7 @@
   ],
   "progress": null,
   "budget": {
-    "actions_used": 4,
+    "actions_used": 3,
     "actions_max": 12,
     "seconds_used": 89.9,
     "seconds_max": 600

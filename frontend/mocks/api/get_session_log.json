@@ -49,6 +49,28 @@
       "seq": 3,
       "at": "2026-11-29T09:16:30Z",
       "run": 2,
+      "turn": null,
+      "by": "student",
+      "observed": "8 lines submitted at the confirm step",
+      "decision": "confirm",
+      "why": "the student confirmed the lines: the check may start",
+      "agent": null,
+      "action": null,
+      "outcome": "ok",
+      "source": null,
+      "seconds": 0.0,
+      "model_calls": 0,
+      "tokens": 0,
+      "retries": 0,
+      "critic_rejections": 0,
+      "cache_hits": 0,
+      "lean_runs": 0,
+      "message": "0 marked unreadable"
+    },
+    {
+      "seq": 4,
+      "at": "2026-11-29T09:16:30Z",
+      "run": 2,
       "turn": 1,
       "by": "supervisor",
       "observed": "state formalising, 8 lines confirmed, no formalisation yet; budget 0/12, 0 s of 600",
@@ -68,7 +90,7 @@
       "message": "8 steps formalised, 1 without Lean"
     },
     {
-      "seq": 4,
+      "seq": 5,
       "at": "2026-11-29T09:17:45Z",
       "run": 2,
       "turn": 2,
@@ -90,7 +112,7 @@
       "message": "step 7 now formalised"
     },
     {
-      "seq": 5,
+      "seq": 6,
       "at": "2026-11-29T09:17:52Z",
       "run": 2,
       "turn": 3,
@@ -112,7 +134,7 @@
       "message": "7 verified/assumed, 1 missing_condition; reaches the claim under n >= 3"
     },
     {
-      "seq": 6,
+      "seq": 7,
       "at": "2026-11-29T09:17:59Z",
       "run": 2,
       "turn": 4,
@@ -134,7 +156,7 @@
       "message": "hypothesis_out_of_range (now seen 2 times: pattern spotted)"
     },
     {
-      "seq": 7,
+      "seq": 8,
       "at": "2026-11-29T09:17:59Z",
       "run": 2,
       "turn": 5,
@@ -156,7 +178,7 @@
       "message": "check finished"
     },
     {
-      "seq": 8,
+      "seq": 9,
       "at": "2026-11-29T09:19:00Z",
       "run": 2,
       "turn": null,
@@ -178,7 +200,7 @@
       "message": "ladder written after 1 critic rejection; hint 1 revealed"
     },
     {
-      "seq": 9,
+      "seq": 10,
       "at": "2026-11-29T09:20:01Z",
       "run": 2,
       "turn": null,
@@ -200,7 +222,7 @@
       "message": "hint 2 revealed"
     },
     {
-      "seq": 10,
+      "seq": 11,
       "at": "2026-11-29T09:21:02Z",
       "run": 2,
       "turn": null,
@@ -222,7 +244,7 @@
       "message": "hint 3 revealed"
     },
     {
-      "seq": 11,
+      "seq": 12,
       "at": "2026-11-29T09:21:40Z",
       "run": 2,
       "turn": null,
@@ -244,7 +266,7 @@
       "message": "offer e-7b21d0aa created"
     },
     {
-      "seq": 12,
+      "seq": 13,
       "at": "2026-11-29T09:22:05Z",
       "run": 2,
       "turn": null,
@@ -266,7 +288,7 @@
       "message": "draft written"
     },
     {
-      "seq": 13,
+      "seq": 14,
       "at": "2026-11-29T09:23:30Z",
       "run": 2,
       "turn": null,
@@ -288,7 +310,7 @@
       "message": "mailto link and .eml made"
     },
     {
-      "seq": 14,
+      "seq": 15,
       "at": "2026-11-29T09:31:12Z",
       "run": 2,
       "turn": null,
@@ -379,7 +401,7 @@
     }
   },
   "budget": {
-    "actions_used": 4,
+    "actions_used": 3,
     "actions_max": 12,
     "seconds_used": 89.9,
     "seconds_max": 600

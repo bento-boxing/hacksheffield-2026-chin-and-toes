@@ -370,7 +370,7 @@ def test_4_the_email_states_the_question(real5, parts):
     sid = checked(c, sup)
     eid = to_sent(c, sid)
     e = store.load(sid).escalation(eid)
-    assert CLAIM in e.draft.body and CONTEXT in e.draft.body
+    assert e.draft.body.count(CLAIM) == 1 and CONTEXT in e.draft.body  # stated once, not as title and claim
 
 
 def test_4_fake_receives_claim_and_context(client, sup, parts):
@@ -440,7 +440,9 @@ def test_7_wall_clock_starts_when_the_run_starts(parts):
     a, b = typed(c), typed(c)
     c.post(f"/sessions/{a}/lines", json=CONFIRM)
     c.post(f"/sessions/{b}/lines", json=CONFIRM)
-    assert c.get(f"/sessions/{b}").json()["budget"]["seconds_used"] == 0  # queued: the clock has not started
+    queued = c.get(f"/sessions/{b}").json()
+    assert queued["budget"]["seconds_used"] == 0  # queued: the clock has not started
+    assert queued["progress"]["message"] == "Another proof is being checked: yours is next."
     sup.wait(a, 20)
     sup.wait(b, 20)
     assert store.load(a).state == "done" and store.load(b).state == "done"
