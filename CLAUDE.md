@@ -23,7 +23,7 @@ What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract
   repairs. `MARGIN_GOLDEN=1` uses a stored formalisation for a known proof (`backend/fixtures/proofs/`).
 - `backend/margin/vision.py`: photos → numbered lines with `qwen3-vl:2b`, flags, fallback to typed input.
 - `backend/margin/tutor.py`: three hints per problem line, a code critic that rejects anything giving the fix
-  away, deterministic template hints (`MARGIN_HINTS=template`), mistake types, practice questions.
+  away, deterministic template hints (the default), mistake types, practice questions.
 - `backend/margin/escalation.py`: escalation rules, the email to the TA (template), mailto/.eml hand-over,
   TA override.
 - `backend/margin/supervisor.py` + `backend/main.py`: sessions, the plan/act/observe loop with a budget, human
@@ -51,12 +51,13 @@ Measured on the demo laptop (CPU only), so plan around these:
 
 Run (inside the dev container):
 ```
-cd backend && MARGIN_GOLDEN=1 MARGIN_HINTS=template .venv/bin/uvicorn main:app --port 8000
+cd backend && MARGIN_GOLDEN=1 .venv/bin/uvicorn main:app --port 8000
 cd frontend && VITE_USE_MOCKS=false pnpm dev
 cd backend && .venv/bin/python -m pytest -q -m "not model and not lean"    # fast tests
 ```
-`MARGIN_GOLDEN=1 MARGIN_HINTS=template` is the demo-safe setting: the demo proof then needs no model call.
-Leave both off to exercise the live model path.
+`MARGIN_GOLDEN=1` is the demo-safe setting: the demo proof then needs no model call. Hints are template
+hints by default (decided 28 Nov: they are instant and better than the 8B model's); `MARGIN_HINTS=model` asks the
+model first, with the critic checking its output.
 
 ## What we're judged on (keep these in mind when choosing what to build)
 - **Main track, theme "Off The Grid":** local-first, private, works with Wi-Fi off. Demo it with Wi-Fi off.

@@ -27,8 +27,9 @@ FIXTURES_DIR = BACKEND_DIR / "fixtures"
 # formalisation instead of calling the model. Always recorded in the run log as source "golden".
 GOLDEN = os.environ.get("MARGIN_GOLDEN", "") == "1"
 
-# "model" (default) or "template": template skips the model and uses the deterministic hints.
-HINTS_MODE = os.environ.get("MARGIN_HINTS", "model")
+# "template" (default): deterministic hints built from the checker's result; instant, and they never give the
+# fix away. "model": ask the text model first, check its hints with the critic, fall back to the template.
+HINTS_MODE = os.environ.get("MARGIN_HINTS", "template")
 
 # Who escalation emails are addressed to. Empty = the student fills it in.
 TA_EMAIL = os.environ.get("MARGIN_TA_EMAIL", "")
