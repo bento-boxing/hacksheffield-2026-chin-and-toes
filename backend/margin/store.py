@@ -109,6 +109,9 @@ class Session(BaseModel):
     ladders: dict[int, HintLadder] = Field(default_factory=dict)  # full ladders; only revealed hints go out
     escalations: list[EscalationRecord] = Field(default_factory=list)
     log: list[dict] = Field(default_factory=list)
+    # A one-off sentence answering the request just made (e.g. "still stuck" on a line that rests on another).
+    # Never stored: excluded from the file, set only on the object an endpoint returns.
+    notice: str | None = Field(default=None, exclude=True)
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 
@@ -144,6 +147,7 @@ class Session(BaseModel):
             "result": self.public_result(),
             "escalations": [e.public() for e in self.escalations],
             "progress": progress,
+            "notice": self.notice,
             "budget": self.budget.public(),
             "created_at": self.created_at,
             "updated_at": self.updated_at,

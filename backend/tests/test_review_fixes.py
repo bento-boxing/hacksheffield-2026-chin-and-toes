@@ -302,11 +302,14 @@ def test_3_hint_in_flight_during_a_recheck_is_refused_cleanly(client, sup, parts
     gate = parts.gate("make_hints")
     t, box = in_thread(lambda: client.post(f"/sessions/{sid}/steps/5/hint"))
     assert parts.entered["make_hints"].wait(5)
+    # a re-check while the ladder is being written is refused (integration review, item 2): it could otherwise
+    # receive the hint's `finished` event, and the hint would be refused after a long wait
     r = client.post(f"/sessions/{sid}/lines", json=CONFIRM)
-    assert r.status_code == 202
+    assert r.status_code == 409 and "still working" in r.json()["detail"]
     gate.set()
     t.join(10)
-    assert box["r"].status_code == 409 and "checked again" in box["r"].json()["detail"]
+    assert box["r"].status_code == 200
+    assert client.post(f"/sessions/{sid}/lines", json=CONFIRM).status_code == 202  # once the hint is done
     sup.wait(sid, 10)
     s = client.get(f"/sessions/{sid}").json()
     assert s["state"] == "done" and s["result"]["steps"][4]["hints"] == []
