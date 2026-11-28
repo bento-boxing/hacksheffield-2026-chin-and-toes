@@ -11,6 +11,7 @@ collector of the thread it ran in, so each agent action gets its own model_calls
 
 import json
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,6 +67,7 @@ def make_entry(**kw) -> dict:
     e.update({k: 0 for k in COUNTERS})
     e.update(outcome="ok", seconds=0.0, message="", at=store.now_iso())
     stats: CallStats | None = kw.pop("stats", None)
+    raw = kw.pop("raw", None)
     if stats is not None:
         e["model_calls"], e["tokens"], e["cache_hits"] = stats.model_calls, stats.tokens, stats.cache_hits
     for k, v in kw.items():
@@ -73,11 +75,15 @@ def make_entry(**kw) -> dict:
             raise KeyError(f"unknown run log field {k}")
         e[k] = v
     e["seconds"] = round(float(e["seconds"] or 0.0), 2)
+    if raw:
+        e["_raw"] = str(raw)[:2000]  # raw error text: JSONL file only, never the API
     return e
 
 
 def record(sid: str, entry: dict) -> dict:
-    """Append one entry to the session's log and to the machine-wide JSONL file."""
+    """Append one entry to the session's log and to the machine-wide JSONL file. Raw error text (`_raw`) goes
+    only to the JSONL file: the session copy is what the observability panel shows."""
+    raw = entry.pop("_raw", None)
 
     def add(s: store.Session) -> None:
         entry["seq"] = len(s.log) + 1
@@ -88,7 +94,8 @@ def record(sid: str, entry: dict) -> dict:
         path = Path(config.DATA_DIR) / "runlog.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         with store.lock("runlog.jsonl"), open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"session_id": sid, **entry}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"session_id": sid, **entry, **({"raw": raw} if raw else {})},
+                               ensure_ascii=False) + "\n")
     except OSError:
         pass  # the session copy is the one the UI reads
     return entry
@@ -113,19 +120,38 @@ def totals(entries: list[dict]) -> dict:
 
 
 class EventBus:
-    """Per-session list of progress events, kept in memory for the SSE stream. Thread-safe."""
+    """Per-session progress events, kept in memory for the SSE stream. Thread-safe.
+
+    `seq` increases per session and keeps increasing across a backend restart: the first event a process emits
+    for a session takes the current time in milliseconds (since 2026-01-01), so a browser reconnecting with an
+    old Last-Event-ID never skips new events. Each run (`new_run`) starts a fresh window: streams only ever
+    replay the current run's events.
+    """
+
+    EPOCH_MS = 1767225600000  # 2026-01-01T00:00:00Z
 
     def __init__(self, keep: int = 500):
         self._events: dict[str, list[dict]] = {}
         self._seq: dict[str, int] = {}
+        self._run_start: dict[str, int] = {}
         self._lock = threading.Lock()
         self._keep = keep
 
+    def _next(self, sid: str) -> int:
+        seq = self._seq.get(sid)
+        seq = int(time.time() * 1000) - self.EPOCH_MS if seq is None else seq + 1
+        self._seq[sid] = seq
+        return seq
+
+    def new_run(self, sid: str) -> None:
+        """Events emitted from now on belong to a new run; earlier ones are no longer replayed."""
+        with self._lock:
+            self._events[sid] = []
+            self._run_start[sid] = (self._seq[sid] + 1) if sid in self._seq else 0
+
     def emit(self, sid: str, state: str, agent: str, phase: str, message: str, seconds: float = 0.0) -> dict:
         with self._lock:
-            seq = self._seq.get(sid, 0) + 1
-            self._seq[sid] = seq
-            ev = {"seq": seq, "state": state, "agent": agent, "phase": phase, "message": message,
+            ev = {"seq": self._next(sid), "state": state, "agent": agent, "phase": phase, "message": message,
                   "seconds": round(seconds, 1)}
             evs = self._events.setdefault(sid, [])
             evs.append(ev)
@@ -134,8 +160,10 @@ class EventBus:
             return ev
 
     def since(self, sid: str, after: int = 0) -> list[dict]:
+        """This run's events with seq > after."""
         with self._lock:
-            return [e for e in self._events.get(sid, []) if e["seq"] > after]
+            start = self._run_start.get(sid, 0)
+            return [e for e in self._events.get(sid, []) if e["seq"] > after and e["seq"] >= start]
 
     def latest(self, sid: str) -> dict | None:
         with self._lock:

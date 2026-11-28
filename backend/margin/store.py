@@ -23,7 +23,10 @@ from .schemas import CheckResult, EmailDraft, EscalationTrigger, HintLadder, Lin
 
 SessionState = Literal["reading", "awaiting_confirmation", "formalising", "checking", "done", "failed"]
 RUNNING_STATES = ("reading", "formalising", "checking")
-EscalationStatus = Literal["offered", "opened", "sent", "resolved"]
+# stale = sent, but the student re-checked the proof since, so its line number may mean another line now.
+EscalationStatus = Literal["offered", "opened", "sent", "resolved", "stale"]
+CORRUPT_MESSAGE = ("Something went wrong on our side with this proof. Your lines are saved: "
+                   "press Check to try again.")
 
 
 def now_iso() -> str:
@@ -39,6 +42,7 @@ class EscalationRecord(BaseModel):
     session_id: str
     step: int
     trigger: EscalationTrigger
+    run: int = 0  # the session run (check) this escalation belongs to
     status: EscalationStatus = "offered"
     student_message: str = ""
     draft: EmailDraft | None = None
@@ -50,7 +54,7 @@ class EscalationRecord(BaseModel):
     updated_at: str = Field(default_factory=now_iso)
 
     def public(self) -> dict:
-        d = self.model_dump()
+        d = self.model_dump(exclude={"run"})
         if self.draft is not None:
             d["draft"] = {"subject": self.draft.subject, "body": self.draft.body}
         return d
@@ -182,15 +186,52 @@ def lock(key: str) -> Iterator[None]:
 
 
 def save(s: Session) -> None:
+    """Write a session. It is re-validated first (pydantic does not validate assignment), so an invalid value
+    raises here and never reaches the disk."""
     s.updated_at = now_iso()
-    _write_atomic(_path(s.id), s.model_dump_json(indent=1))
+    checked = Session.model_validate(s.model_dump(warnings=False))
+    _write_atomic(_path(s.id), checked.model_dump_json(indent=1))
 
 
 def load(sid: str) -> Session:
+    """Load a session. A damaged file is never a crash: it is kept aside as <id>.corrupt and replaced by a
+    `failed` session that keeps what can be kept (the lines, the question), so the student can check again."""
     p = _path(sid)
     if not p.exists():
         raise KeyError(sid)
-    return Session.model_validate_json(p.read_text(encoding="utf-8"))
+    text = p.read_text(encoding="utf-8", errors="replace")
+    try:
+        return Session.model_validate_json(text)
+    except ValueError:
+        return _salvage(sid, p, text)
+
+
+def _salvage(sid: str, p: Path, text: str) -> Session:
+    with lock(sid):
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            raw = {}
+        raw = raw if isinstance(raw, dict) else {}
+        keep = {k: raw[k] for k in ("student_id", "source", "title", "context", "claim", "image_count", "run",
+                                    "created_at") if k in raw}
+        lines = []
+        for ln in raw.get("lines", []) if isinstance(raw.get("lines"), list) else []:
+            try:
+                lines.append(Line.model_validate(ln))
+            except ValueError:
+                pass
+        try:
+            s = Session.model_validate({**keep, "id": sid, "state": "failed", "message": CORRUPT_MESSAGE,
+                                        "lines": [ln.model_dump() for ln in lines]})
+        except ValueError:
+            s = Session(id=sid, state="failed", message=CORRUPT_MESSAGE)
+        try:
+            p.with_suffix(".corrupt").write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+        save(s)
+        return s
 
 
 def exists(sid: str) -> bool:
@@ -213,9 +254,9 @@ def all_sessions() -> list[Session]:
     out = []
     for p in sorted(_dir().glob("*.json")):
         try:
-            out.append(Session.model_validate_json(p.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            continue  # a damaged file must not take down the TA inbox
+            out.append(load(p.stem))  # a damaged file is salvaged, never takes down the TA inbox or recovery
+        except (OSError, KeyError, ValueError):
+            continue
     return out
 
 

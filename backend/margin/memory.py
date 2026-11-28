@@ -5,10 +5,12 @@ session: re-checking the same session replaces its earlier contribution instead 
 A type seen PATTERN_AT times or more is a "pattern spotted", with targeted practice questions.
 """
 
-from typing import Callable
+from typing import Callable, get_args
 
 from . import store
-from .schemas import CheckResult, StudentProfile
+from .schemas import CheckResult, MistakeType, StudentProfile
+
+MISTAKE_TYPES = set(get_args(MistakeType))
 
 PATTERN_AT = 2
 PROBLEM_STATUSES = ("false", "missing_condition", "not_justified")
@@ -41,8 +43,8 @@ def pattern_message(mistake_type: str, count: int) -> str:
 
 
 def classify_result(result: CheckResult, classify: Callable) -> tuple[list[tuple[int, str]], int]:
-    """(step, mistake_type) for every problem step, and how many steps the classifier failed on.
-    Sets `detail.mistake_type` on the steps."""
+    """(step, mistake_type) for every problem step, and how many steps the classifier failed on (an exception,
+    or a value that is not a schemas.MistakeType: those are dropped). Sets `detail.mistake_type` on the steps."""
     found, failures = [], 0
     for step in result.steps:
         if step.status not in PROBLEM_STATUSES:
@@ -52,9 +54,13 @@ def classify_result(result: CheckResult, classify: Callable) -> tuple[list[tuple
         except Exception:
             failures += 1
             continue
-        if mt:
-            step.detail.mistake_type = mt
-            found.append((step.step, str(mt)))
+        if mt is None:
+            continue
+        if not isinstance(mt, str) or mt not in MISTAKE_TYPES:
+            failures += 1
+            continue
+        step.detail.mistake_type = mt
+        found.append((step.step, mt))
     return found, failures
 
 

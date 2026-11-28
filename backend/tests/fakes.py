@@ -4,6 +4,7 @@
 """
 
 import json
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -56,6 +57,9 @@ class FakeParts:
         self.fail: set[str] = set()  # names of functions that raise
         self.not_implemented: set[str] = set()  # names that raise NotImplementedError like the real stubs
         self.hang: dict[str, float] = {}  # name -> seconds to sleep before answering
+        # name -> Event: the call signals `entered[name]`, then blocks until the test sets the gate.
+        self.gates: dict[str, threading.Event] = {}
+        self.entered: dict[str, threading.Event] = {}
         self.untranslated_first: list[int] = []  # steps formalise leaves without Lean on the first call
         self.untranslated_always: list[int] = []
         self.formalise_source = "model"
@@ -65,6 +69,9 @@ class FakeParts:
 
     def _enter(self, name, *args, **kw):
         self.calls.append((name, args, kw))
+        if name in self.gates:
+            self.entered.setdefault(name, threading.Event()).set()
+            self.gates[name].wait(30)
         if name in self.hang:
             time.sleep(self.hang[name])
         if name in self.not_implemented:
@@ -167,8 +174,14 @@ class FakeParts:
             return "not_justified_after_retries"
         return None
 
-    def draft_email(self, escalation, proof, proof_title=""):
-        self._enter("draft_email", escalation, proof, proof_title)
+    def gate(self, name: str) -> threading.Event:
+        """Hold `name` open until the returned event is set; `self.entered[name]` is set once it is called."""
+        self.gates[name] = threading.Event()
+        self.entered[name] = threading.Event()
+        return self.gates[name]
+
+    def draft_email(self, escalation, proof, proof_title="", *, claim="", context=""):
+        self._enter("draft_email", escalation, proof, proof_title, claim=claim, context=context)
         st = next(s for s in proof.steps if s.step == escalation.step)
         return EmailDraft(subject=f"Question about line {escalation.step} of my proof: {proof_title}",
                           body=f"Hello,\n\nLine {st.step} says: {st.student_line}\n\nmargin says: {st.reason}\n",
@@ -205,8 +218,15 @@ class FakeParts:
         self._enter("golden", lines)
         return self.golden_spec
 
-    def agents(self) -> Agents:
-        return Agents(**{name: getattr(self, name) for name in (
+    def agents(self, real_escalation: bool = False) -> Agents:
+        """With `real_escalation`, part 5 is the real margin.escalation (merged and reviewed); the rest are fakes."""
+        a = Agents(**{name: getattr(self, name) for name in (
             "read_images", "formalise", "validate_spec", "check_proof", "reason_for", "make_hints",
             "classify_mistake", "practice_questions", "should_escalate", "draft_email", "handoff", "ta_view",
             "apply_override", "golden")})
+        if real_escalation:
+            from margin import escalation
+
+            for name in ("should_escalate", "draft_email", "handoff", "ta_view", "apply_override"):
+                setattr(a, name, getattr(escalation, name))
+        return a

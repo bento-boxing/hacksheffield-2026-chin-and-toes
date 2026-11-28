@@ -89,7 +89,8 @@ def test_whole_flow_typed_to_resume(client, sup, parts):
     assert client.put(f"/sessions/{sid}/escalations/{eid}", json={"body": "x"}).status_code == 409
     # the TA cannot see or override an unsent escalation
     assert client.get("/ta/escalations").json()["escalations"] == []
-    assert client.post(f"/ta/escalations/{eid}/override", json={"note": "fine"}).status_code == 404
+    assert client.post(f"/ta/escalations/{eid}/override", json={"note": "fine"}).status_code == 409
+    assert client.get(f"/ta/escalations/{eid}").status_code == 404
 
     e = client.post(f"/sessions/{sid}/escalations/{eid}/open").json()
     assert e["status"] == "opened" and "Line 5" in e["draft"]["body"]
@@ -130,7 +131,7 @@ def test_whole_flow_typed_to_resume(client, sup, parts):
     assert log["totals"]["tutor"]["critic_rejections"] == 1
     assert log["totals"]["lean"]["retries"] == 1
     assert log["totals"]["checker"]["lean_runs"] == 2
-    assert log["budget"]["actions_used"] == 4
+    assert log["budget"]["actions_used"] == 2  # formalise + check; remember/offer are uncharged bookkeeping
 
     # memory
     p = client.get("/students/local/patterns").json()

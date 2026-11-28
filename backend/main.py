@@ -21,6 +21,7 @@ MODEL_URL = os.environ.get("MODEL_URL")
 
 MAX_IMAGES = 6
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_FORM_PARTS = 64  # far above MAX_IMAGES, so too many images is counted (413) by us, not refused by Starlette
 SSE_KEEPALIVE_SECONDS = 5.0
 SSE_POLL_SECONDS = 0.2
 
@@ -100,7 +101,11 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
     async def create_session(request: Request):
         ctype = request.headers.get("content-type", "")
         if ctype.startswith("multipart/form-data"):
-            form = await request.form(max_files=MAX_IMAGES + 1)
+            # Starlette's own limits answer 400 with its own text; ours are lower and give the documented 413.
+            try:
+                form = await request.form(max_files=MAX_FORM_PARTS, max_fields=MAX_FORM_PARTS)
+            except Exception:
+                raise ApiError(413, f"Please upload at most {MAX_IMAGES} photos.") from None
             uploads = form.getlist("images")
             if not uploads:
                 raise ApiError(400, "Please add at least one photo.")
@@ -126,7 +131,12 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
             raise ApiError(400, "Send photos as multipart/form-data, or typed lines as JSON.") from None
         if not isinstance(body, dict) or not isinstance(body.get("lines"), list):
             raise ApiError(400, "Please type at least one line.")
-        s = sup.create_session(lines=[str(t) for t in body["lines"]], context=str(body.get("context") or ""),
+        if not all(isinstance(t, str) for t in body["lines"]):
+            raise ApiError(400, "Each line must be text.")
+        for k in ("context", "claim", "title", "student_id"):
+            if body.get(k) is not None and not isinstance(body[k], str):
+                raise ApiError(400, f"'{k}' must be text.")
+        s = sup.create_session(lines=list(body["lines"]), context=str(body.get("context") or ""),
                                claim=str(body.get("claim") or ""), title=str(body.get("title") or ""),
                                student_id=str(body.get("student_id") or "local"))
         return sup.public(s)
@@ -145,8 +155,20 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
             except ValueError:
                 last = 0
 
+        def frame(ev: dict) -> str:
+            return f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
+        def finished_event() -> dict:
+            s = store.load(sid)
+            return sup.events.emit(sid, s.state, "supervisor", "finished", s.message or "Done.")
+
         async def stream():
-            seen = last
+            # A session at rest: one `finished` event (with its own id), nothing replayed.
+            if not sup.is_running(sid) and store.load(sid).state not in store.RUNNING_STATES:
+                yield frame(finished_event())
+                return
+            # A run in progress (or queued): replay this run's events, then follow live ones.
+            seen = last if last <= sup.events.last_seq(sid) else 0  # an id from before a restart: replay all
             quiet = 0.0
             while True:
                 if await request.is_disconnected():
@@ -154,15 +176,12 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
                 for ev in sup.events.since(sid, seen):
                     seen = ev["seq"]
                     quiet = 0.0
-                    yield f"id: {ev['seq']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
-                    if ev["phase"] == "finished" and not sup.is_running(sid):
+                    yield frame(ev)
+                    if ev["phase"] == "finished":
                         return
                 if not sup.is_running(sid) and not sup.events.since(sid, seen):
-                    s = store.load(sid)
-                    if s.state not in store.RUNNING_STATES:
-                        ev = {"seq": seen, "state": s.state, "agent": "supervisor", "phase": "finished",
-                              "message": s.message or "Done.", "seconds": 0.0}
-                        yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                    if store.load(sid).state not in store.RUNNING_STATES:
+                        yield frame(finished_event())
                         return
                 await asyncio.sleep(SSE_POLL_SECONDS)
                 quiet += SSE_POLL_SECONDS
