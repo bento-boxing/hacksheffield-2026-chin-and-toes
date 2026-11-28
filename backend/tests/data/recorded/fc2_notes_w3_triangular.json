@@ -1,0 +1,8 @@
+{
+ "id": "fc2_notes_w3_triangular",
+ "model": "qwen3:8b",
+ "seconds": 147.2,
+ "prompt_tokens": 1963,
+ "output_tokens": 484,
+ "reply": "{\"binders\": \"(T : ℕ → ℕ) (hT1 : T 1 = 1) (hT : ∀ m : ℕ, 1 ≤ m → T (m + 1) = T m + m + 1) (k : ℕ) (hk : 1 ≤ k)\", \"goal\": \"T (k + 1) = ((k + 1) ^ 2 + (k + 1)) / 2\", \"steps\": [{\"n\": 1, \"kind\": \"claim\", \"lean\": \"T 1 = 1\"}, {\"n\": 2, \"kind\": \"claim\", \"lean\": \"T 1 = ((1 ^ 2 + 1) / 2 : ℕ) ∧ ((1 ^ 2 + 1) / 2 : ℕ) = 1\"}, {\"n\": 3, \"kind\": \"assumption\", \"lean\": \"T k = ((k ^ 2 + k) / 2 : ℕ)\"}, {\"n\": 4, \"kind\": \"claim\", \"lean\": \"T (k + 1) = T k + (k + 1)\"}, {\"n\": 5, \"kind\": \"claim\", \"lean\": \"T k + (k + 1) = ((k ^ 2 + k) / 2 : ℕ) + (k + 1)\"}, {\"n\": 6, \"kind\": \"claim\", \"lean\": \"((k ^ 2 + k) / 2 : ℕ) + (k + 1) = ((k ^ 2 + k + 2 * k + 2) / 2 : ℕ)\"}, {\"n\": 7, \"kind\": \"claim\", \"lean\": \"((k ^ 2 + k + 2 * k + 2) / 2 : ℕ) = ((k ^ 2 + 2 * k + 1) + (k + 1)) / 2\"}, {\"n\": 8, \"kind\": \"claim\", \"lean\": \"((k ^ 2 + 2 * k + 1) + (k + 1)) / 2 = ((k + 1) ^ 2 + (k + 1)) / 2\"}]}"
+}
