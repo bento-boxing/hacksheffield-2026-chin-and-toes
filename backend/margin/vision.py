@@ -11,6 +11,12 @@ Thinking: the `qwen3-vl:2b` tag is Qwen3-VL-2B-*Thinking* (Ollama renderer "qwen
 `"think": false` and the `/no_think` soft switch and writes a long <think> block before every answer. Ending the
 conversation with an assistant turn that already holds an empty think block (`THINK_PREFILL`) makes Ollama
 continue after it, so the model answers straight away (measured: 164 -> 10 output tokens on a one-line reply).
+It still sometimes writes a draft, a stray "</think>" and the answer again; `parse_reply` keeps the last part.
+
+Speed: Ollama resizes every image to about 1,100-1,200 prompt tokens whatever its pixel size (800x345, 800x1131
+and half-page strips all cost the same), so a page is ~20 s of prompt evaluation plus ~30 tokens/s of output:
+25-55 s per page on the shared CPU. Strips double the cost; `num_predict` stops a repetition loop.
+Accuracy on the 10-proof test set (whole page, unicode prompt): 77% characters, 34% of lines exactly right.
 """
 
 from __future__ import annotations

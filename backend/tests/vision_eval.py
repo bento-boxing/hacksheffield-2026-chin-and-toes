@@ -20,9 +20,11 @@ from pathlib import Path
 from margin import config, llm, vision
 
 # The crops live in the main checkout's handwritten_notes/ (ignored by git); a worktree sits 3 levels below it.
-_CANDIDATES = [Path(os.environ["MARGIN_TEST_SET"])] if os.environ.get("MARGIN_TEST_SET") else []
-_CANDIDATES += [config.REPO_DIR / "handwritten_notes" / "test_set"]
-_CANDIDATES += [p / "handwritten_notes" / "test_set" for p in config.REPO_DIR.parents[:3]]
+if os.environ.get("MARGIN_TEST_SET"):  # an explicit location wins (and lets the tests check their skip)
+    _CANDIDATES = [Path(os.environ["MARGIN_TEST_SET"])]
+else:
+    _CANDIDATES = [config.REPO_DIR / "handwritten_notes" / "test_set"]
+    _CANDIDATES += [p / "handwritten_notes" / "test_set" for p in config.REPO_DIR.parents[:3]]
 TEST_SET = next((p for p in _CANDIDATES if p.is_dir()), _CANDIDATES[0])
 FIXTURES = config.FIXTURES_DIR / "transcriptions"
 
