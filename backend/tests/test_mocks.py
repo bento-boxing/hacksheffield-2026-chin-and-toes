@@ -1,22 +1,32 @@
 """The frontend builds only from frontend/mocks/. Every mock must have the shape of the real response.
 
-The demo story is driven through the real app (fake parts 1 to 4, the real part 5), and each response is compared
-with its mock recursively: the same keys at every level, and the same JSON types (int and float are both
-"number"; null is allowed on either side, since nullable fields are null in one state and set in another).
+The mocks themselves are written by `backend/tools/make_mocks.py` from a real run (real agents, golden demo proof,
+template hints). Here the demo story is driven through the app again with the real parts wherever they are fast:
+the Lean agent from the golden store, the tutor's templates, the real escalation module. The photo reader stays a
+fake (the real one takes about 45 s per page). The checker is a fake in the fast test and the real one (Lean, about
+20 s per check) in the `lean` test. Each response is compared with its mock recursively: the same keys at every
+level, and the same JSON types (int and float are both "number"; null is allowed on either side, since nullable
+fields are null in one state and set in another).
 """
 
 import io
 import json
+import threading
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from margin import checker, config, lean_agent, tutor
 from margin.supervisor import Supervisor
 from tests.conftest import make_client
 from tests.fakes import CLAIM, CONTEXT, LINES, FakeParts
 
 MOCKS = Path(__file__).resolve().parents[2] / "frontend" / "mocks"
+REAL_FIXTURES = config.FIXTURES_DIR  # captured at import, before the autouse fixture points it at a temp dir
+
+# Objects whose keys are data (mistake types, agent names), not field names: compare the values only.
+MAPS = (".mistake_counts", ".totals")
 
 
 def jtype(v):
@@ -27,10 +37,6 @@ def jtype(v):
     if isinstance(v, (int, float)):
         return "number"
     return type(v).__name__
-
-
-# Objects whose keys are data (mistake types, agent names), not field names: compare the values only.
-MAPS = (".mistake_counts", ".totals")
 
 
 def diff(mock, real, path="$") -> list[str]:
@@ -64,7 +70,7 @@ def png() -> bytes:
     return buf.getvalue()
 
 
-def until(cond, n=500):
+def until(cond, n=1500):
     import time
 
     for _ in range(n):
@@ -74,25 +80,35 @@ def until(cond, n=500):
     return False
 
 
-@pytest.fixture(scope="module")
-def story(tmp_path_factory):
-    """Run the demo story once and collect {mock file name: real response}."""
-    from margin import config
+def held(fn):
+    """`fn`, held at its start until the returned `go` is set; `entered` is set when it is called."""
+    entered, go = threading.Event(), threading.Event()
 
-    old = config.DATA_DIR
-    config.DATA_DIR = tmp_path_factory.mktemp("mockstory")
+    def wrapper(*a, **k):
+        entered.set()
+        go.wait(60)
+        return fn(*a, **k)
+
+    return wrapper, entered, go
+
+
+def run_story(tmp: Path, real_checker: bool) -> dict:
+    """The demo story, as tools/make_mocks.py runs it. Returns {mock file name: real response}."""
+    saved = (config.DATA_DIR, config.FIXTURES_DIR, config.GOLDEN, config.HINTS_MODE)
+    config.DATA_DIR, config.FIXTURES_DIR, config.GOLDEN, config.HINTS_MODE = tmp, REAL_FIXTURES, True, "template"
     try:
         parts = FakeParts()
-        sup = Supervisor(parts.agents(real_escalation=True), heartbeat=0.05)
+        agents = parts.agents(real_escalation=True)
+        agents.make_hints, agents.classify_mistake = tutor.make_hints, tutor.classify_mistake
+        agents.practice_questions = tutor.practice_questions
+        if real_checker:
+            agents.check_proof, agents.validate_spec = checker.check_proof, checker.validate_spec
+            agents.reason_for = checker.reason_for
+        agents.formalise, f_in, f_go = held(lean_agent.formalise)
+        agents.check_proof, c_in, c_go = held(agents.check_proof)
+        sup = Supervisor(agents, heartbeat=0.05)
         c = make_client(sup)
         got: dict[str, object] = {}
-
-        # as in the mocks: an earlier proof with the same mistake (so the pattern is spotted), and line 7 needing
-        # the Lean agent's one retry
-        first = c.post("/sessions", json={"lines": LINES}).json()["session_id"]
-        c.post(f"/sessions/{first}/lines", json={"lines": [{"text": t} for t in LINES]})
-        sup.wait(first, 20)
-        parts.untranslated_first = [7]
 
         gate = parts.gate("read_images")
         r = c.post("/sessions", files=[("images", ("p1.png", png(), "image/png"))],
@@ -106,15 +122,15 @@ def story(tmp_path_factory):
         sup.wait(sid, 20)
         got["get_session_awaiting_confirmation.json"] = c.get(f"/sessions/{sid}").json()
 
-        g_form, g_check = parts.gate("formalise"), parts.gate("check_proof")
         got["post_lines.json"] = c.post(f"/sessions/{sid}/lines",
                                         json={"lines": [{"text": t} for t in LINES]}).json()
-        g_form.set()
-        assert parts.entered["check_proof"].wait(10)
+        assert f_in.wait(10)
+        f_go.set()
+        assert c_in.wait(30)
         assert until(lambda: (c.get(f"/sessions/{sid}").json()["progress"] or {}).get("agent") == "checker")
         got["get_session_checking.json"] = c.get(f"/sessions/{sid}").json()
-        g_check.set()
-        sup.wait(sid, 20)
+        c_go.set()
+        sup.wait(sid, 300)
         got["get_session_done.json"] = c.get(f"/sessions/{sid}").json()
         got["events"] = sup.events.since(sid, 0)  # the check run, before any student action adds events
 
@@ -132,47 +148,85 @@ def story(tmp_path_factory):
         got["get_session_resumed.json"] = c.get(f"/sessions/{sid}").json()
         got["get_session_log.json"] = c.get(f"/sessions/{sid}/log").json()
 
-        other = c.post("/sessions", json={"lines": LINES}).json()["session_id"]
-        c.post(f"/sessions/{other}/lines", json={"lines": [{"text": t} for t in LINES]})
-        sup.wait(other, 20)
-        got["post_dispute.json"] = c.post(f"/sessions/{other}/steps/5/dispute", json={"message": "I checked T(3)."}).json()
+        agents.check_proof = parts.check_proof if not real_checker else checker.check_proof  # no more holding
+        got["../week3_proof.json"] = chk = c.post("/check", json={"lines": LINES, "context": CONTEXT,
+                                                                 "claim": CLAIM}).json()
+        got["post_dispute.json"] = c.post(f"/sessions/{chk['session_id']}/steps/5/dispute",
+                                          json={"message": "I checked T(3)."}).json()
         got["get_student_patterns.json"] = c.get("/students/local/patterns").json()
-        got["../week3_proof.json"] = c.post("/check", json={"lines": LINES, "context": CONTEXT, "claim": CLAIM}).json()
 
         parts.check_failures_left = 2
+        agents.check_proof = parts.check_proof
         bad = c.post("/sessions", json={"lines": LINES}).json()["session_id"]
         c.post(f"/sessions/{bad}/lines", json={"lines": [{"text": t} for t in LINES]})
-        sup.wait(bad, 20)
+        sup.wait(bad, 60)
         got["get_session_failed.json"] = c.get(f"/sessions/{bad}").json()
         return got
     finally:
-        config.DATA_DIR = old
+        config.DATA_DIR, config.FIXTURES_DIR, config.GOLDEN, config.HINTS_MODE = saved
+
+
+@pytest.fixture(scope="module")
+def story(tmp_path_factory):
+    return run_story(tmp_path_factory.mktemp("mockstory"), real_checker=False)
+
+
+@pytest.fixture(scope="module")
+def story_lean(tmp_path_factory):
+    return run_story(tmp_path_factory.mktemp("mockstory-lean"), real_checker=True)
 
 
 def mock_files():
     return sorted(p.name for p in (MOCKS / "api").glob("*.json")) + ["../week3_proof.json"]
 
 
+def load(name: str):
+    return json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))
+
+
 @pytest.mark.parametrize("name", mock_files())
 def test_mock_has_the_shape_of_the_real_response(story, name):
-    assert name in story, f"{name} is not produced by the story: add it to the story fixture"
-    mock = json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))
-    problems = diff(mock, story[name])
+    assert name in story, f"{name} is not produced by the story: add it to run_story"
+    problems = diff(load(name), story[name])
     assert not problems, "\n".join(problems)
 
 
+@pytest.mark.lean
+@pytest.mark.parametrize("name", mock_files())
+def test_mock_has_the_shape_of_the_real_response_with_the_real_checker(story_lean, name):
+    problems = diff(load(name), story_lean[name])
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.lean
+def test_the_mocks_hold_what_the_real_checker_and_tutor_return(story_lean):
+    """Not only the shape: the result, reasons, counterexample and hints are the real ones."""
+    for name in ("get_session_done.json", "post_hint_3.json", "get_session_resumed.json"):
+        mock, real = load(name)["result"], story_lean[name]["result"]
+        for m, r in zip(mock["steps"], real["steps"]):
+            for k in ("step", "student_line", "readback", "status", "reason", "counterexample", "passes_with",
+                      "depends_on"):
+                assert m[k] == r[k] or k == "reason" and m[k].startswith("Accepted by your TA"), (name, m["step"], k)
+        assert mock["proved_under"] == real["proved_under"] and mock["reaches_claim"] == real["reaches_claim"]
+    assert load("post_hint_3.json")["result"]["steps"][4]["hints"] == \
+        story_lean["post_hint_3.json"]["result"]["steps"][4]["hints"]
+
+
 def test_every_mock_is_covered():
-    produced = set(mock_files())
-    assert len(produced) == 22  # 21 responses in mocks/api plus week3_proof.json
+    assert len(mock_files()) == 22  # 21 responses in mocks/api plus week3_proof.json
 
 
 def test_story_states_match_the_mock_states(story):
     for name in ("get_session_reading.json", "get_session_awaiting_confirmation.json", "post_lines.json",
-                 "get_session_checking.json", "get_session_done.json", "get_session_failed.json"):
-        mock = json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))
-        assert mock["state"] == story[name]["state"], name
-    mock = json.loads((MOCKS / "api" / "post_sessions_photo.json").read_text(encoding="utf-8"))
-    assert mock["state"] == story["post_sessions_photo.json"]["state"] == "reading"
+                 "get_session_checking.json", "get_session_done.json", "get_session_failed.json",
+                 "post_sessions_photo.json"):
+        assert load(name)["state"] == story[name]["state"], name
+
+
+def test_the_mocks_hold_the_real_tutor_hints(story):
+    """The template hints do not depend on the checker's wording beyond what the fake reproduces: compare them."""
+    assert load("post_hint_3.json")["result"]["steps"][4]["hints"] == \
+        story["post_hint_3.json"]["result"]["steps"][4]["hints"]
 
 
 def test_events_example_matches_real_events(story):
@@ -191,8 +245,12 @@ def test_events_example_matches_real_events(story):
 
 
 def test_ta_accepted_line_in_the_mocks_is_what_part_5_returns():
-    for name in ("post_ta_override.json",):
-        st5 = json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))["steps"][4]
-        assert st5["status"] == "verified" and st5["counterexample"] is None and st5["passes_with"] is None
-    st5 = json.loads((MOCKS / "api" / "get_session_resumed.json").read_text(encoding="utf-8"))["result"]["steps"][4]
+    st5 = load("post_ta_override.json")["steps"][4]
+    assert st5["status"] == "verified" and st5["counterexample"] is None and st5["passes_with"] is None
+    st5 = load("get_session_resumed.json")["result"]["steps"][4]
     assert st5["counterexample"] is None and st5["passes_with"] is None and st5["depends_on"] == []
+
+
+def test_the_confirm_mock_has_the_one_hand_made_flag():
+    lines = load("get_session_awaiting_confirmation.json")["lines"]
+    assert [ln["n"] for ln in lines if ln["flag"]] == [3]

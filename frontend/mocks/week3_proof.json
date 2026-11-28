@@ -3,9 +3,9 @@
     {
       "step": 1,
       "student_line": "Base case n = 2: T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2.",
-      "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2, and 2 log₂ 2 = 2, so T(2) ≤ 2 log₂ 2",
+      "readback": "T(2) = T(⌈2/3⌉) + 1 = T(1) + 1 = 2 = 2 log₂ 2",
       "status": "verified",
-      "reason": "Log rules.",
+      "reason": "Uses an earlier line, and its conditions hold.",
       "counterexample": null,
       "passes_with": null,
       "hints": [],
@@ -14,7 +14,7 @@
     {
       "step": 2,
       "student_line": "Let n ≥ 2 and assume T(k) ≤ 2 log₂ k for all 2 ≤ k ≤ n.",
-      "readback": "Assume n ≥ 2 and, for every k with 2 ≤ k ≤ n, T(k) ≤ 2 log₂ k",
+      "readback": "for every k with 2 ≤ k ≤ n, T(k) ≤ 2 log₂ k",
       "status": "assumption",
       "reason": "This is your assumption. It is taken as given.",
       "counterexample": null,
@@ -25,7 +25,7 @@
     {
       "step": 3,
       "student_line": "Then T(n+1) = T(⌈(n+1)/3⌉) + 1.",
-      "readback": "For n ≥ 2: T(n+1) = T(⌈(n+1)/3⌉) + 1",
+      "readback": "T(n+1) = T(⌈(n+1)/3⌉) + 1",
       "status": "verified",
       "reason": "Uses an earlier line, and its conditions hold.",
       "counterexample": null,
@@ -36,7 +36,7 @@
     {
       "step": 4,
       "student_line": "Put k = ⌈(n+1)/3⌉. Then k ≤ n.",
-      "readback": "For n ≥ 2: ⌈(n+1)/3⌉ ≤ n",
+      "readback": "⌈(n+1)/3⌉ ≤ n",
       "status": "verified",
       "reason": "Integer arithmetic.",
       "counterexample": null,
@@ -47,9 +47,9 @@
     {
       "step": 5,
       "student_line": "By the induction hypothesis, T(k) ≤ 2 log₂ k.",
-      "readback": "For n ≥ 2 and k = ⌈(n+1)/3⌉: T(k) ≤ 2 log₂ k, by the induction hypothesis",
+      "readback": "T(k) ≤ 2 log₂ k for k = ⌈(n+1)/3⌉, by the induction hypothesis",
       "status": "missing_condition",
-      "reason": "This only holds when n >= 3. For example it fails at n = 2: left side is 1, right side is 0.",
+      "reason": "This only holds when n ≥ 3. For example it fails at n = 2: left side is 1, right side is 0.",
       "counterexample": "n = 2: left side is 1, right side is 0",
       "passes_with": "n >= 3",
       "hints": [],
@@ -58,7 +58,7 @@
     {
       "step": 6,
       "student_line": "Since k ≤ (n+3)/3, T(n+1) ≤ 2 log₂((n+3)/3) + 1.",
-      "readback": "⌈(n+1)/3⌉ ≤ (n+3)/3, so T(n+1) = T(k) + 1 ≤ 2 log₂ k + 1 ≤ 2 log₂((n+3)/3) + 1",
+      "readback": "T(n+1) ≤ 2 log₂((n+3)/3) + 1",
       "status": "verified",
       "reason": "A valid step, but it rests on line 5, which has a problem.",
       "counterexample": null,
@@ -71,7 +71,7 @@
     {
       "step": 7,
       "student_line": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).",
-      "readback": "For n ≥ 2: √2 (n+3) ≤ 3(n+1), hence 2 log₂((n+3)/3) + 1 ≤ 2 log₂(n+1)",
+      "readback": "2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3), and that is ≤ 2 log₂(n+1)",
       "status": "verified",
       "reason": "Log rules.",
       "counterexample": null,
@@ -96,5 +96,5 @@
     "n >= 3"
   ],
   "goal_readback": "T(n+1) ≤ 2 log₂(n+1)",
-  "session_id": "s-5d0e8b47"
+  "session_id": "s-257ec181"
 }
