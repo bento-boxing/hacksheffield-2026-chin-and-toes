@@ -15,6 +15,7 @@ error. Silence (Lean stopped at its error limit, crashed or timed out) is "unkno
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
 import time
@@ -855,6 +856,9 @@ class _Check:
             res = self.num.check(i, self.status, problem)
             if res.found or res.evaluated == 0:
                 shaky.add(i)
+        # ...and so is any line resting on a false or unjustified line, directly or through other lines (a
+        # line resting only on a missing-condition line is fine: that condition is reported)
+        shaky |= {i for i in self.excluded() if i in self.depends}
         recheck = {}
         for i in passed:
             before = {q for q in shaky if q < i}
@@ -977,13 +981,23 @@ class _Check:
                     return False
         if self.runs.left <= 0:
             return None
+        # The lines the goal may use depend on pass C's re-checks, which run in the same file: prepare the goal
+        # check for every possible outcome (all subsets when there are at most 3 re-checks, else the extremes).
         e_min = self.excluded()
+        keys = sorted(recheck)
+        subsets = [frozenset(c) for n in range(len(keys) + 1) for c in itertools.combinations(keys, n)] \
+            if len(keys) <= 3 else [frozenset(), frozenset(keys)]
+        variants = []
         saved = dict(self.depends)
-        for i in recheck:
-            self.depends[i] = sorted(q for q in shaky if q < i)
-        e_max = self.excluded()
+        for sub in subsets:
+            self.depends = dict(saved)
+            for i in sub:
+                self.depends[i] = sorted(q for q in shaky if q < i)
+            v = self.excluded()
+            if v not in variants:
+                variants.append(v)
         self.depends = saved
-        variants = [e_min] if e_min == e_max else [e_min, e_max]
+        e_max = variants[-1]
         out_c = self.pass_c(recheck, shaky, variants)
         if out_c is None:
             return None
@@ -999,17 +1013,33 @@ class _Check:
         return None
 
     def pass_c(self, recheck, shaky, goal_variants):
+        """Re-check lines past a line that only holds through a problem. Each is checked without the shaky
+        lines (a) and also without every earlier re-checked line (b), because a re-check can itself turn up a
+        new problem line in the same run; the results are then read in order."""
         if self.runs.left <= 0:
+            for i in recheck:
+                self.depends[i] = sorted(q for q in shaky if q < i)
             return None
-        exs = [_Ex(("D2", i), self.hyps(i, rem), self.usable[i], "margin_auto", PASS_B_HEARTBEATS)
-               for i, rem in recheck.items()]
-        exs += [_Ex(("G2", frozenset(v)), self.hyps(None, v), self.spec.goal, "margin_auto", PASS_B_HEARTBEATS)
+        hb = PASS_B_HEARTBEATS
+        exs = []
+        for i, rem in recheck.items():
+            exs.append(_Ex(("D2", i, "a"), self.hyps(i, rem), self.usable[i], "margin_auto", hb))
+            wider = rem | {j for j in recheck if j < i}
+            if wider != rem:
+                exs.append(_Ex(("D2", i, "b"), self.hyps(i, wider), self.usable[i], "margin_auto", hb))
+        exs += [_Ex(("G2", frozenset(v)), self.hyps(None, v), self.spec.goal, "margin_auto", hb)
                 for v in goal_variants]
         out_c, _ = self.runs.run(exs[:MAX_EXAMPLES])
-        for i in recheck:
-            o = out_c.get(("D2", i), _Outcome())
-            if not o.ok:
+        found_new: list[int] = []  # re-checked lines that turned out to rest on something
+        for i in sorted(recheck):
+            a = out_c.get(("D2", i, "a"), _Outcome())
+            b = out_c.get(("D2", i, "b"))
+            if not a.ok:
                 self.depends[i] = sorted(q for q in shaky if q < i)
+                found_new.append(i)
+            elif b is not None and not b.ok and found_new:
+                self.depends[i] = sorted(found_new)  # needs one of the newly found problem lines
+                found_new.append(i)
         return out_c
 
     def finish(self, reaches, proved_under) -> CheckResult:

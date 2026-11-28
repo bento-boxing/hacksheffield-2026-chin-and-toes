@@ -132,7 +132,10 @@
     },
     {
       "step": 8,
-      "status": "verified"
+      "status": "verified",
+      "depends_on": [
+        6
+      ]
     }
   ],
   "expected_summary": {
