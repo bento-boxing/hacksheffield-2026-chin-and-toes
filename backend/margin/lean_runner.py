@@ -16,7 +16,8 @@ from .locks import slot
 
 # Every Lean file this project generates starts with this, so a statement that elaborates for the Lean agent
 # elaborates identically for the checker. No `open`: write names in full (Real.logb, Nat.choose).
-HEADER = "import Mathlib\n\nset_option linter.unusedVariables false\n\n"
+# autoImplicit is off so a statement that forgets a binder is an error, not a silent "for all k".
+HEADER = "import Mathlib\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n\n"
 
 
 @dataclass
