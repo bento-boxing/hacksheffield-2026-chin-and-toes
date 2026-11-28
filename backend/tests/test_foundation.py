@@ -8,7 +8,7 @@ def test_public_result_hides_internal_detail():
     r = schemas.StepResult(step=1, student_line="x", readback="x", status="verified", reason="Arithmetic.")
     r.detail.lean_message = "raw lean error"
     assert "detail" not in r.public()
-    assert set(r.public()) == {"step", "student_line", "readback", "status", "reason", "counterexample", "passes_with", "hints"}
+    assert set(r.public()) == {"step", "student_line", "readback", "status", "reason", "counterexample", "passes_with", "hints", "depends_on"}
 
 
 @pytest.mark.lean
@@ -19,3 +19,12 @@ def test_lean_runs_and_reports_lines():
     assert not bad.clean and bad.errors[0].line == 3
     sorry = run_lean("import Mathlib\n\nexample : (1 : ℕ) = 1 := by sorry\n")
     assert sorry.exit_code == 0 and not sorry.clean
+
+
+def test_guard_refuses_commands_and_accepts_propositions():
+    from margin.guard import validate_binders, validate_lean_prop
+
+    assert validate_lean_prop("(T (n + 1) : ℝ) ≤ 2 * Real.logb 2 (n + 1)") is None
+    assert validate_binders("(T : ℕ → ℕ) (hT1 : T 1 = 1) (n : ℕ) (hn : 2 ≤ n)") is None
+    for bad in ["1 = 1 := by simp", "#eval 1", "True\nimport Lean", "(1 + 2 = 3", "x = sorry", "IO.println 1 = 1"]:
+        assert validate_lean_prop(bad) is not None, bad

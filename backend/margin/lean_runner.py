@@ -12,6 +12,11 @@ import time
 from dataclasses import dataclass, field
 
 from . import config
+from .locks import slot
+
+# Every Lean file this project generates starts with this, so a statement that elaborates for the Lean agent
+# elaborates identically for the checker. No `open`: write names in full (Real.logb, Nat.choose).
+HEADER = "import Mathlib\n\nset_option linter.unusedVariables false\n\n"
 
 
 @dataclass
@@ -48,13 +53,15 @@ def run_lean(source: str, timeout: float = 180) -> LeanRun:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(source)
         try:
-            proc = subprocess.run(
-                ["lake", "env", "lean", "--json", os.path.basename(path)],
-                cwd=config.LEAN_DIR,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
+            with slot("lean", config.MAX_LEAN_PROCESSES):
+                start = time.perf_counter()  # time the run itself, not the wait for a slot
+                proc = subprocess.run(
+                    ["lake", "env", "lean", "--json", os.path.basename(path)],
+                    cwd=config.LEAN_DIR,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
         except subprocess.TimeoutExpired:
             return LeanRun(exit_code=-1, seconds=time.perf_counter() - start, timed_out=True)
         run = LeanRun(exit_code=proc.returncode, seconds=time.perf_counter() - start)

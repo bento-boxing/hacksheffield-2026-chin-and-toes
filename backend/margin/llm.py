@@ -15,6 +15,10 @@ from typing import Callable
 import httpx
 
 from . import config
+from .locks import slot
+
+# The values of `role`. The run log groups by these.
+ROLES = ("vision", "lean", "lean_repair", "tutor", "critic", "ta")
 
 
 @dataclass
@@ -67,12 +71,13 @@ def chat(
             _notify(role, model, reply)
             return reply
 
-    start = time.perf_counter()
     try:
-        r = httpx.post(f"{config.MODEL_URL}/api/chat", json=payload, timeout=timeout)
+        with slot("model"):  # one call at a time: the model server is a single CPU
+            start = time.perf_counter()  # time the call itself, not the wait for the slot
+            r = httpx.post(f"{config.MODEL_URL}/api/chat", json=payload, timeout=timeout)
+            seconds = time.perf_counter() - start
     except httpx.HTTPError as e:
         raise LLMError(f"could not reach the model server: {e!r}") from e
-    seconds = time.perf_counter() - start
     if r.status_code != 200:
         raise LLMError(f"model server answered HTTP {r.status_code}: {r.text[:300]}")
     d = r.json()

@@ -22,3 +22,17 @@ LLM_CACHE = os.environ.get("MARGIN_LLM_CACHE", "") == "1"
 LLM_CACHE_DIR = Path(os.environ.get("MARGIN_LLM_CACHE_DIR", BACKEND_DIR / ".cache" / "llm"))
 
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
+
+# Demo safety net: when "1", a proof whose confirmed lines match a stored fixture uses that fixture's
+# formalisation instead of calling the model. Always recorded in the run log as source "golden".
+GOLDEN = os.environ.get("MARGIN_GOLDEN", "") == "1"
+
+# "model" (default) or "template": template skips the model and uses the deterministic hints.
+HINTS_MODE = os.environ.get("MARGIN_HINTS", "model")
+
+# Who escalation emails are addressed to. Empty = the student fills it in.
+TA_EMAIL = os.environ.get("MARGIN_TA_EMAIL", "")
+
+# Cross-process locks (shared by every worktree on this machine): the model is one CPU, Lean maps 4 GB.
+LOCK_DIR = Path(os.environ.get("MARGIN_LOCK_DIR", "/tmp/margin-locks"))
+MAX_LEAN_PROCESSES = 2
