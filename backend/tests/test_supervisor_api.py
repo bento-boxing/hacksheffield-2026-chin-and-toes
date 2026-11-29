@@ -258,7 +258,7 @@ def test_golden_fallback_when_formalise_fails(parts):
     assert ("formalise", "error") in ds and ("golden", "fallback") in ds
 
 
-def test_golden_lookup_reads_fixture_files(parts, tmp_path):
+def test_golden_lookup_reads_fixture_files(parts, fixtures_dir):
     from margin import config
     from margin.supervisor import golden_lookup
 

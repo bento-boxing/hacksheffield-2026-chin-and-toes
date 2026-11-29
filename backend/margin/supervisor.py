@@ -46,6 +46,10 @@ from .store import EscalationRecord, Session
 
 MAX_ACTIONS = int(os.environ.get("MARGIN_MAX_ACTIONS", "12"))
 MAX_SECONDS = float(os.environ.get("MARGIN_RUN_SECONDS", "600"))
+# How many supervisor runs go at once. The scarce things are guarded machine-wide (one model call at a time, two Lean
+# processes: margin.locks), so a stored proof's Lean check can go ahead while a live session waits on a long
+# formalise. A run beyond this many waits its turn ("Another proof is being checked: yours is next.").
+MAX_RUNS = max(1, int(os.environ.get("MARGIN_MAX_RUNS", "2")))
 HEARTBEAT_SECONDS = 3.0
 MAX_TURNS = 30  # hard stop for the loop itself, independent of the budget
 # Time kept back from a formalise call so a golden fallback and the check still fit in the budget. A real check
@@ -514,14 +518,16 @@ def fallback_override(result: CheckResult, n: int, note: str, reason_for: Callab
 
 class Supervisor:
     def __init__(self, agents: Agents, *, max_actions: int = MAX_ACTIONS, max_seconds: float = MAX_SECONDS,
-                 heartbeat: float = HEARTBEAT_SECONDS, agent_timeout: float = 300.0):
+                 heartbeat: float = HEARTBEAT_SECONDS, agent_timeout: float = 300.0, max_runs: int = MAX_RUNS):
         self.agents = agents
+        self.max_runs = max(1, int(max_runs))
         self.max_actions = max_actions
         self.max_seconds = max_seconds
         self.heartbeat = heartbeat
         self.agent_timeout = agent_timeout  # cap for student-triggered agent calls (hints, drafts)
         self.events = runlog.EventBus()
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="supervisor")  # one run at a time
+        # up to max_runs sessions at once; still one run per session at a time (start_run)
+        self._executor = ThreadPoolExecutor(max_workers=self.max_runs, thread_name_prefix="supervisor")
         self._active: dict[str, Future] = {}
         self._active_lock = threading.Lock()
         self._acting: dict[str, int] = {}  # sid -> student/TA agent calls in progress (a model hint can take minutes)
@@ -607,7 +613,7 @@ class Supervisor:
             if s.state in store.RUNNING_STATES:
                 self.events.new_run(s.id)
                 self.events.emit(s.id, s.state, "supervisor", "decision", "Picking up where we stopped...")
-                self.start_run(s.id)
+                self._start_or_queue(s.id, s.state)
                 resumed.append(s.id)
         return resumed
 
@@ -1006,7 +1012,7 @@ class Supervisor:
                 offered.append((st.step, trig))
 
         too_many = len(offered) > MAX_LINE_OFFERS
-        lines_text = _lines_phrase([n for n, _ in offered])
+        lines_text = _lines_phrase([n for n, _ in offered]) if too_many else ""
 
         def apply(x: Session) -> None:
             if too_many:
@@ -1068,7 +1074,7 @@ class Supervisor:
             store.save(s)
             self.events.new_run(sid)
             self.events.emit(sid, "reading", "supervisor", "decision", "Photo received.")
-            self.start_run(sid)
+            self._start_or_queue(sid, "reading")
             return s
         texts = list(lines or [])
         if not texts or not any(t.strip() for t in texts):
@@ -1126,16 +1132,18 @@ class Supervisor:
             self._log(sid, run=s.run, by="student", observed=f"{len(new_lines)} lines submitted at the confirm step",
                       decision="confirm", why="the student confirmed the lines: the check may start",
                       message=f"{sum(1 for ln in new_lines if ln.unreadable)} marked unreadable")
-            if self._busy():
-                self.events.emit(sid, s.state, "supervisor", "decision",
-                                 "Another proof is being checked: yours is next.")
-            self.start_run(sid)
+            self._start_or_queue(sid, s.state)
             return s
 
-    def _busy(self) -> bool:
-        """Is another run going? (Runs happen one at a time, so a new one would wait.)"""
+    def _busy(self, sid: str | None = None) -> bool:
+        """Would a new run have to wait? True when max_runs runs of other sessions are going or queued."""
         with self._active_lock:
-            return any(not f.done() for f in self._active.values())
+            return sum(1 for k, f in self._active.items() if k != sid and not f.done()) >= self.max_runs
+
+    def _start_or_queue(self, sid: str, state: str) -> None:
+        if self._busy(sid):
+            self.events.emit(sid, state, "supervisor", "decision", "Another proof is being checked: yours is next.")
+        self.start_run(sid)
 
     def check_sync(self, lines: list[str], context: str = "", claim: str = "", student_id: str = "local",
                    title: str = "") -> Session:
@@ -1503,6 +1511,8 @@ class Supervisor:
 
 
 def _lines_phrase(ns: list[int]) -> str:
+    if not ns:
+        return ""
     if len(ns) == 1:
         return f"line {ns[0]}"
     return "lines " + ", ".join(str(n) for n in ns[:-1]) + f" and {ns[-1]}"

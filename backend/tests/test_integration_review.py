@@ -90,9 +90,12 @@ def test_1_model_not_reachable_but_the_proof_is_golden(client, sup, parts, monke
     assert store.load(sid).state == "done"  # the golden store needs no model
 
 
-def test_1_a_non_golden_proof_with_no_model_through_the_real_lean_agent(client, sup, monkeypatch):
+def test_1_a_non_golden_proof_with_no_model_through_the_real_lean_agent(client, sup, monkeypatch, tmp_path):
     """The reviewer's case: the real Lean agent, the model address refusing connections, one typo off golden."""
     monkeypatch.setattr(config, "MODEL_URL", "http://127.0.0.1:9")
+    # own lock folder: llm.chat takes the machine-wide model slot before calling, and another process on this
+    # laptop (a live formalise) may hold it for minutes
+    monkeypatch.setattr(config, "LOCK_DIR", tmp_path / "locks")
     monkeypatch.setattr(config, "GOLDEN", True)
     monkeypatch.setattr(config, "LLM_CACHE", False)
     monkeypatch.setattr(config, "FIXTURES_DIR", REAL_FIXTURES)

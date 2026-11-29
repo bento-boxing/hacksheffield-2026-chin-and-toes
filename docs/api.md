@@ -13,10 +13,17 @@ format: `cd backend && MARGIN_LEAN_DIR=<repo>/lean .venv/bin/python tools/make_m
 | Stage | Time |
 | --- | --- |
 | Reading a photo (`reading`) | about 45 s per page once the vision model is loaded, plus about 18 s to load it. |
-| Formalising (`formalising`) | instant for a proof in the golden store (`MARGIN_GOLDEN=1`); live, 1 to 4 minutes (8-line proof: 48 s, then 86 s for the retry of 2 lines). |
-| Checking (`checking`) | 15 to 70 s (2 to 3 Lean runs; 21 s for the demo proof), plus about 25 s if Lean is cold. The server warms Lean up when it starts: see `/health`. |
+| Formalising (`formalising`) | instant for a proof in the golden store (`MARGIN_GOLDEN=1`); live, 2 to 6 minutes (8-line proof: 48 s, then 86 s for the retry of 2 lines; 6-line live demo proof: 146 s, then 170 s for the retry of 1 line, 320 s from confirm to `done`). |
+| Checking (`checking`) | 15 to 70 s (2 to 3 Lean runs; 21 s for the demo proof alone, 20 s for the corrected proof while a live formalise had the model busy), plus about 25 s if Lean is cold, and longer when other Lean work holds the two Lean slots (121 s measured once with another program's tests holding one of them). Up to six Lean runs (about 80 s) for a long proof with an untranslatable line. The server warms Lean up when it starts: see `/health`. |
 | First hint on a line | instant with template hints (`MARGIN_HINTS=template`); with the model, 20 to 150 s (42 s measured). Later hints are instant. |
 | Everything else | well under a second. |
+
+**Several proofs at once.** Two sessions' runs go at the same time (`MARGIN_MAX_RUNS`, default 2), so a stored
+proof can be checked while another session is in a long live formalise. They share the machine: one model call at a
+time and two Lean processes at most, so a Lean check can be slower while the model is busy (see the table). A proof in the
+golden store with template hints never calls or waits for the model. A third session waits for a free run: its
+`progress` says "Another proof is being checked: yours is next." and its `budget` clock starts only when its run
+starts. Each session still has at most one run, and its event stream carries only its own events.
 
 ## Overview
 

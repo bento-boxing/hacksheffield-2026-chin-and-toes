@@ -11,8 +11,15 @@ from tests.fakes import FakeParts
 def data_dir(tmp_path, monkeypatch):
     """Session data always goes to a temp folder, never into the repo."""
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(config, "FIXTURES_DIR", tmp_path / "fixtures")
     return tmp_path / "data"
+
+
+@pytest.fixture
+def fixtures_dir(tmp_path, monkeypatch):
+    """An empty fixtures folder (no golden store), for a test that writes its own. Ask for it by name: the real
+    fixtures stay in place for every other test."""
+    monkeypatch.setattr(config, "FIXTURES_DIR", tmp_path / "fixtures")
+    return tmp_path / "fixtures"
 
 
 @pytest.fixture
