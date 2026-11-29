@@ -701,3 +701,18 @@ def test_the_live_demo_proofs_match_nothing_stored():
         d = json.loads((tr / f"{name}.json").read_text(encoding="utf-8"))
         lines = [Line(n=i + 1, text=t) for i, t in enumerate(d["lines"])]
         assert golden_lookup(lines, REAL_STORE) is None
+
+
+def test_a_malformed_stored_file_is_skipped_and_a_valid_one_after_it_still_matches(tmp_path):
+    good = json.loads((REAL_STORE / "hanoi3.json").read_text(encoding="utf-8"))
+    lines = [Line(n=i + 1, text=t) for i, t in enumerate(good["lines"])]
+    (tmp_path / "a_bad_json.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "b_a_list.json").write_text(json.dumps([1, 2, 3]), encoding="utf-8")
+    (tmp_path / "c_number_line.json").write_text(json.dumps({**good, "lines": [7] * len(lines)}), encoding="utf-8")
+    renumbered = json.loads(json.dumps(good))
+    renumbered["spec"]["steps"][0]["step"] = 99
+    (tmp_path / "d_wrong_steps.json").write_text(json.dumps(renumbered), encoding="utf-8")
+    (tmp_path / "e_no_spec.json").write_text(json.dumps({"lines": good["lines"]}), encoding="utf-8")
+    assert golden_lookup(lines, tmp_path) is None  # nothing usable yet, and nothing raised
+    (tmp_path / "z_good.json").write_text(json.dumps(good), encoding="utf-8")
+    assert golden_lookup(lines, tmp_path).source == "golden"

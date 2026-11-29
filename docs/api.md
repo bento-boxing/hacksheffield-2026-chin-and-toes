@@ -157,7 +157,7 @@ address took 120 to 136 s to fail).
 | Some lines could not be checked (`translation_failed` or `not_justified` after the retry) | `done`. Up to 2 such lines: one TA offer each. More than 2: no offers, and one `message`, e.g. "We could not check lines 3, 4 and 7. That is usually our limitation, not your mistake. You can ask your TA about any line with “I think this line is right”." |
 | Hints with `MARGIN_HINTS=model`, no model | the template hints, at once. |
 
-The golden store matches the typed lines exactly (after collapsing spaces): one character off and the proof is not
+The golden store matches the lines exactly, ignoring all spaces (so a photo read as `r(k)=3ᵏ−1` matches a stored `r(k) = 3ᵏ − 1`): one other character off and the proof is not
 golden. Mock: `get_session_no_model.json` (the demo with one full stop missing, no model).
 
 ### Line

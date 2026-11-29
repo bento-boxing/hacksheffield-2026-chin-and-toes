@@ -220,10 +220,6 @@ def coerce(cls: type[BaseModel], value: Any) -> BaseModel:
 # ---------------------------------------------------------------- the tool registry
 
 
-def _collapse(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def golden_lookup(lines: list[Line]) -> ProofSpec | None:
     """A stored formalisation whose `lines` match the confirmed lines, spacing aside (fixtures/proofs/*.json), or
     None. The matching is the Lean agent's, so the two can never disagree about what counts as a stored proof."""
