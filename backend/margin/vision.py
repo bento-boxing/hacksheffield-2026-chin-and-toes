@@ -108,8 +108,10 @@ MODELS: dict[str, dict] = {
     # GLM-OCR (0.9B, F16): an OCR model with a fixed task prompt; not a thinking model. Writes LaTeX in $ ... $.
     # 1200 px wide reads better than 800 (its image tokens grow with the area: ~2x the time); strips were worse.
     "glm-ocr": {"prompt": "ocr_text", "prefill": False, "reply": "latex", "width": 1200, "max_height": 2000},
-    # Qwen3.5-4B: hybrid thinking model that honours "think": false (llm.chat always sends it): no prefill.
-    "qwen3.5:4b": {"prompt": "unicode", "prefill": False, "reply": "text"},
+    # Qwen3.5-4B: hybrid thinking model that honours "think": false (llm.chat always sends it): no prefill
+    # (measured: the prefill changes nothing). The LaTeX prompt keeps fraction grouping that its plain-text
+    # answers lose ("(n+1)+0/3"), so it reads at least as well.
+    "qwen3.5:4b": {"prompt": "latex", "prefill": False, "reply": "latex"},
 }
 
 
