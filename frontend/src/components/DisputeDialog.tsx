@@ -97,8 +97,7 @@ export default function DisputeDialog({ session, step, onSession, onClose }: Dis
           <span className="line-text">{prettyMath(step.student_line)}</span>
         </blockquote>
         <p id={descId} className="small muted">
-          margin can be wrong. Tell us why you think this line holds: this becomes a question for your TA. You will
-          see exactly what your TA gets, and nothing is sent until you press Confirm send.
+          We can be wrong. Tell us why you think this line holds: this becomes a question for your TA.
         </p>
         <label className="field">
           Why do you think it's right?

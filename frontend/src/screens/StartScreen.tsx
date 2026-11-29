@@ -80,8 +80,8 @@ export default function StartScreen() {
       <header className="start-intro">
         <h1 className="screen-title">Check a proof, line by line</h1>
         <p className="start-lede">
-          margin reads your working and checks each line with Lean, a proof checker. When a line doesn't hold, it
-          tells you where and gives you hints, never the answer.
+          We read your working and check each line with Lean, a proof checker. When a line doesn't hold, we tell
+          you where and give you hints, never the answer.
         </p>
         {last && (
           <p>

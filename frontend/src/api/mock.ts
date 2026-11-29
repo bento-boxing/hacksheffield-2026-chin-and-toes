@@ -160,7 +160,7 @@ function readingRun(startSeq: number): MockRun['events'] {
     message: string,
     seconds = 0,
   ) => ({ at, ev: { seq: startSeq + i, state: st, agent, phase, message, seconds } })
-  const reading = 'Reading your handwriting (about a minute)...'
+  const reading = 'Reading your handwriting...'
   return [
     ev(200, 0, 'reading', 'supervisor', 'decision', 'A photo to read: starting the handwriting reader.'),
     ev(500, 1, 'reading', 'vision', 'start', reading),

@@ -151,8 +151,8 @@ MSG = {
     "unread_flag_time": "We could not read this image in time. Please type your lines.",
 }
 PROGRESS = {
-    "read": "Reading your handwriting (about a minute)...",
-    "formalise": "Turning your lines into Lean (this can take a few minutes)...",
+    "read": "Reading your handwriting...",
+    "formalise": "Turning your lines into Lean...",
     "reformalise": "Trying the lines we could not translate once more...",
     "golden": "Using the stored version of this proof...",
     "check": "Checking every line with Lean...",
@@ -1565,11 +1565,11 @@ def _lines_phrase(ns: list[int]) -> str:
 def _student_decision(d: Decision, s: Session) -> str:
     """The supervisor's decision, in words for the progress display."""
     words = {
-        "read": "Photo received: reading your handwriting.",
-        "formalise": "Lines confirmed: turning them into Lean (this can take a few minutes).",
-        "reformalise": "Some lines could not be turned into Lean: trying those once more.",
+        "read": "Photo received.",
+        "formalise": "Lines confirmed.",
+        "reformalise": "Some lines could not be turned into Lean.",
         "golden": "Using the stored version of this proof.",
-        "check": "Every line is ready: checking them with Lean.",
+        "check": "Every line is ready.",
         "remember": "Looking for patterns in your mistakes.",
         "offer_escalation": "Looking for lines your TA should see.",
         "finish": "Done.",
