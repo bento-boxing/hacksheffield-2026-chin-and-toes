@@ -1,4 +1,7 @@
-# margin — project brief
+# Proofread (code name "margin") — project brief
+
+The app is shown to users as **Proofread** (renamed 29 Nov). The code, the Python package, the environment
+variables (`MARGIN_*`) and these documents still say "margin": that is the same thing.
 
 Hackathon project (HackSheffield 11, 24 hours, team of 2). Read this before making changes.
 

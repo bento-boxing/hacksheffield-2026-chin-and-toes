@@ -435,7 +435,7 @@ def fallback_draft(esc: EscalationRecord, step: StepResult | None, s: Session) -
     body = ["Hello,", ""]
     if what:
         body += [f"I am working on: {what}" + (f", where {s.context}" if s.context else "") + ".", ""]
-    body += [f"Line {esc.step} of my proof says:", f"    {line}", "", f"margin says: {said}"]
+    body += [f"Line {esc.step} of my proof says:", f"    {line}", "", f"Proofread says: {said}"]
     if esc.student_message:
         body += ["", f"What I think: {esc.student_message}"]
     body += ["", "Could you have a look at this line?", "", "Thank you"]
@@ -1547,7 +1547,7 @@ class Supervisor:
             s = store.mutate(s.id, apply)
             self._log(s.id, by="ta", decision="deny", agent=None, source="code",
                       observed=f"escalation {eid} sent, TA note given" + (", with a hint" if hint else ""),
-                      why=f"the TA kept margin's verdict on line {e.step}",
+                      why=f"the TA kept the verdict on line {e.step}",
                       message=f"line {e.step} unchanged; the TA's note" + (" and hint" if hint else "")
                               + " shown to the student")
             self.events.emit(s.id, s.state, "escalation", "end", f"Your TA answered your question on line {e.step}.")

@@ -92,7 +92,7 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
             sup.warm()
         yield
 
-    app = FastAPI(title="margin", lifespan=lifespan)
+    app = FastAPI(title="Proofread", lifespan=lifespan)
     app.state.supervisor = sup
 
     # The Vite dev server (frontend) runs on another port, so the browser needs CORS to call us.

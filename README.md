@@ -1,4 +1,4 @@
-# margin
+# Proofread (code name "margin")
 
 A local-first app that checks handwritten maths proofs line by line with Lean 4.
 

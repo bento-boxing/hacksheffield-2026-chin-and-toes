@@ -67,8 +67,8 @@ function Shell() {
       <SendQueueRunner />
       <div className="app">
         <header className="app-header">
-          <a className="logo" href={href(paths.start())} aria-label="margin: start">
-            margin
+          <a className="logo" href={href(paths.start())} aria-label="Proofread: start">
+            Proofread
           </a>
           <nav className="app-nav">
             {lastSessionId && (
