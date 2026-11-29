@@ -95,7 +95,7 @@ macro "margin_core" : tactic => `(tactic| first
 
 macro "margin_defn" : tactic => `(tactic| ((try intros); first
   | (assumption; trace "MARGIN:definition")
-  | (apply_assumption <;> omega; done; trace "MARGIN:definition")))
+  | (apply_assumption only [*] <;> omega; done; trace "MARGIN:definition")))
 
 macro "margin_auto" : tactic => `(tactic| ((try intros); (try subst_vars); (try casesm* _ ∧ _); first
   | margin_core
@@ -389,10 +389,12 @@ def reason_for(
     if status == "false":
         if inconsistent:
             return "This assumption cannot hold: it contradicts the lines above."
-        rel = f" It does hold with {relation} in place of =." if relation else ""
+        # No relation sentence here, even when Lean confirmed the line with ≤ or ≥ in place of =: on a line with
+        # a counterexample the mistake is usually something else (a dropped term), and the hint would steer the
+        # student towards the wrong edit. The TA sees it in detail.lean_message.
         if counterexample:
-            return f"This does not hold: {counterexample}.{rel}"
-        return f"This does not hold.{rel}"
+            return f"This does not hold: {counterexample}."
+        return "This does not hold."
     if status == "missing_condition":
         text = f"This only holds when {_pretty_condition(passes_with)}." if passes_with else \
             "This only holds under an extra condition."
@@ -685,6 +687,7 @@ class _Check:
         self.runs = _Runs(spec.binders)
         self.usable: dict[int, str] = {}
         self.by_definition: dict[int, bool] = {}  # closed by applying one of the question's own facts
+        self.binder_facts = any(not _PLAIN_TYPE.match(t) for _, t in _binder_groups(spec.binders))
 
     # -------------------------------------------- helpers
     def hyps(self, before: int | None, exclude=(), oriented=True) -> list[tuple[str, str]]:
@@ -748,7 +751,9 @@ class _Check:
             if all(o.ok for o in outs):
                 passed.append(i)
                 tacs = [t for o in outs for t in o.tactics]
-                self.by_definition[i] = "definition" in tacs and "hypothesis" not in tacs
+                # "uses the definition" only if the question has a fact to use (not for plain arithmetic)
+                self.by_definition[i] = ("definition" in tacs and "hypothesis" not in tacs
+                                         and self.binder_facts)
                 self.detail[i].tactic = _Outcome(tactics=["hypothesis" if t == "definition" else t
                                                           for t in tacs]).tactic
             elif any(o.failed for o in outs):
@@ -1121,6 +1126,9 @@ class _Check:
             if d.tactic is not None and d.tactic not in TACTICS:
                 d.tactic = None
             deps = [orig[j] for j in self.depends.get(i, [])] if st == "verified" else []
+            if st == "false" and self.relation.get(i):  # for the TA only (see reason_for)
+                note = f"Lean confirmed it with {self.relation[i]} in place of =."
+                d.lean_message = note + ("\n" + d.lean_message if d.lean_message else "")
             results.append(StepResult(
                 step=s.step,
                 student_line=s.student_line,

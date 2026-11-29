@@ -100,7 +100,8 @@ def test_reason_for_every_status():
     mc = checker.reason_for("missing_condition", passes_with="n >= 3", counterexample="n = 2: ...")
     assert mc.startswith("This only holds when n ≥ 3.") and "n = 2" in mc
     assert "not a mistake of yours" in checker.reason_for("translation_failed")
-    assert "with ≤ in place of =" in checker.reason_for("false", counterexample="k = 1: a", relation="≤")
+    # a false line never tells the student about the relation (it would steer them to the wrong edit)
+    assert checker.reason_for("false", counterexample="k = 1: a", relation="≤") == "This does not hold: k = 1: a."
     nj = checker.reason_for("not_justified", relation="≥")
     assert nj.startswith("We could not confirm") and "≥ in place of =" in nj
     assert "contradict each other" in checker.reason_for("not_justified", inconsistent=True)
