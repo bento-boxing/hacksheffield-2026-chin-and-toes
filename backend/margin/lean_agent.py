@@ -1091,10 +1091,14 @@ def _short_error(msgs: list[str]) -> str:
 # ------------------------------------------------------------------ 7. golden store
 
 
+_HYPHENS = str.maketrans({"-": "−", "\u2010": "−", "\u2011": "−"})  # keyboard hyphen, HYPHEN, NON-BREAKING HYPHEN
+
+
 def golden_key(s: str) -> str:
-    """What a stored proof's line is matched on: the text with every space removed. A handwriting reader writes
-    `r(k)=3ᵏ−1` where the stored line has `r(k) = 3ᵏ − 1`; nothing else is ignored (decided 29 Nov)."""
-    return "".join(s.split())
+    """What a stored proof's line is matched on: the text with every space removed and a hyphen read as a minus
+    sign. A handwriting reader writes `r(k)=3ᵏ−1` where the stored line has `r(k) = 3ᵏ − 1`, and a keyboard types
+    `-` for `−`. Nothing else is ignored (both decided 29 Nov): not dashes, brackets or other look-alikes."""
+    return "".join(s.split()).translate(_HYPHENS)
 
 
 def golden_lookup(lines: list[Line], golden_dir: Path | None = None) -> ProofSpec | None:

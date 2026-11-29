@@ -716,3 +716,28 @@ def test_a_malformed_stored_file_is_skipped_and_a_valid_one_after_it_still_match
     assert golden_lookup(lines, tmp_path) is None  # nothing usable yet, and nothing raised
     (tmp_path / "z_good.json").write_text(json.dumps(good), encoding="utf-8")
     assert golden_lookup(lines, tmp_path).source == "golden"
+
+
+def test_golden_match_reads_a_hyphen_as_a_minus_sign():
+    lines = _stored("hanoi3")
+    assert any("−" in l.text for l in lines) and not any("-" in l.text for l in lines)
+    for hyphen in ("-", "‐", "‑"):
+        typed = [Line(n=l.n, text=l.text.replace("−", hyphen)) for l in lines]
+        spec = golden_lookup(typed, REAL_STORE)
+        assert spec is not None and spec.source == "golden", hex(ord(hyphen))
+        assert [st.student_line for st in spec.steps] == [l.text for l in typed]  # shown as the student typed it
+        assert [st.lean for st in spec.steps] == [st.lean for st in golden_lookup(lines, REAL_STORE).steps]
+    # a dash is not a hyphen, and a missing minus is not a minus: both go to the model
+    for other in ("–", "—", "+", ""):
+        changed = [Line(n=l.n, text=l.text.replace("−", other)) for l in lines]
+        assert golden_lookup(changed, REAL_STORE) is None, repr(other)
+
+
+def test_every_demo_proof_matches_when_typed_on_a_keyboard():
+    """Spaces squeezed out and hyphens for minus signs: each stored proof still finds itself, and only itself."""
+    for f in sorted(REAL_STORE.glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        typed = [Line(n=i + 1, text=t.replace(" ", "").replace("−", "-")) for i, t in enumerate(d["lines"])]
+        spec = golden_lookup(typed, REAL_STORE)
+        want = ProofSpec.model_validate(d["spec"])
+        assert spec is not None and [s.lean for s in spec.steps] == [s.lean for s in want.steps], f.name

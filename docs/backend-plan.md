@@ -212,7 +212,7 @@ Owns `margin/lean_agent.py`, its prompt files and tests.
 6. **Guard** every model-written `binders`, `goal` and `lean` with `margin.guard` before any Lean run; a
    rejected statement goes to repair like an elaboration failure.
 7. **Golden store.** When `config.GOLDEN` and the confirmed lines match the `lines` of a file in
-   `fixtures/proofs/` (compare ignoring all whitespace), return its `spec` with `source = "golden"` and no
+   `fixtures/proofs/` (compare ignoring all whitespace, a hyphen counting as a minus sign), return its `spec` with `source = "golden"` and no
    model call. Until part 1 merges, write your own stand-in fixture for `sgt_w3_q2` in the fixed format.
 8. **`only_steps` + `previous`:** re-formalise just those steps of an earlier spec in one call, keeping the
    rest. Used by the supervisor for its single retry of `translation_failed` steps.
