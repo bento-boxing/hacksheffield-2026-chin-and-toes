@@ -1,0 +1,51 @@
+{
+  "id": "demo_consecutive_fixed",
+  "role": "The same proof with line 3 corrected: every line should verify.",
+  "source": {
+    "pdf": null,
+    "pages": [],
+    "region": "typed demo proof"
+  },
+  "context": "",
+  "claim": "n(n+1) is even for every natural number n",
+  "lines": [
+    "Base case: 0·1 = 0 = 2·0, which is even.",
+    "Assume n(n+1) = 2m for some m.",
+    "Then (n+1)(n+2) = n(n+1) + 2(n+1)",
+    "= 2m + 2(n+1)",
+    "= 2(m + n + 1).",
+    "So (n+1)(n+2) is even."
+  ],
+  "known_issues": [],
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "assumption"
+    },
+    {
+      "step": 3,
+      "status": "verified"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "verified"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  },
+  "transcribed_by": "orchestrator"
+}
