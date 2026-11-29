@@ -438,7 +438,7 @@ def test_6_eml_is_served_exactly_as_part_5_wrote_it(real5):
 
 def test_7_wall_clock_starts_when_the_run_starts(parts):
     parts.hang["formalise"] = 1.5
-    sup = make_supervisor(parts, max_seconds=3.0)
+    sup = make_supervisor(parts, max_seconds=3.0, max_runs=1)  # one worker: the second session really queues
     c = make_client(sup)
     a, b = typed(c), typed(c)
     c.post(f"/sessions/{a}/lines", json=CONFIRM)

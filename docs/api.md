@@ -18,6 +18,13 @@ format: `cd backend && MARGIN_LEAN_DIR=<repo>/lean .venv/bin/python tools/make_m
 | First hint on a line | instant with template hints (`MARGIN_HINTS=template`); with the model, 20 to 150 s (42 s measured). Later hints are instant. |
 | Everything else | well under a second. |
 
+**Several proofs at once.** Two sessions' runs go at the same time (`MARGIN_MAX_RUNS`, default 2), so a stored
+proof can be checked while another session is in a long live formalise. They share the machine: one model call at a
+time and two Lean processes at most, so a Lean check is slower while the model is busy (see below). A proof in the
+golden store with template hints never calls or waits for the model. A third session waits for a free run: its
+`progress` says "Another proof is being checked: yours is next." and its `budget` clock starts only when its run
+starts. Each session still has at most one run, and its event stream carries only its own events.
+
 ## Overview
 
 A **session** is one proof going through margin. The student uploads a photo (or types the lines), confirms the
