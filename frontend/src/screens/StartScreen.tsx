@@ -123,7 +123,7 @@ export default function StartScreen() {
                 rows={9}
                 spellCheck={false}
                 disabled={action.busy}
-                placeholder={'Base case n = 2: …\nAssume … for all 2 ≤ k ≤ n.\n…'}
+                placeholder={'e.g. Base case n = 2: …\nAssume … for all 2 ≤ k ≤ n.\n…'}
                 onChange={(e) => setTyped(e.target.value)}
               />
               <span className="field-hint">{lines.length > 0 ? plural(lines.length, 'line') : 'No lines yet'}</span>
@@ -149,7 +149,7 @@ export default function StartScreen() {
               rows={2}
               value={context}
               disabled={action.busy}
-              placeholder="T(1) = 1, T(n) = T(⌈n/3⌉) + 1"
+              placeholder="e.g. T(1) = 1, T(n) = T(⌈n/3⌉) + 1"
               onChange={(e) => setContext(e.target.value)}
             />
           </label>
@@ -159,7 +159,7 @@ export default function StartScreen() {
               className="input line-text"
               value={claim}
               disabled={action.busy}
-              placeholder="T(n) ≤ 2 log₂ n for all n ≥ 2"
+              placeholder="e.g. T(n) ≤ 2 log₂ n for all n ≥ 2"
               onChange={(e) => setClaim(e.target.value)}
             />
           </label>
@@ -169,7 +169,7 @@ export default function StartScreen() {
               className="input"
               value={title}
               disabled={action.busy}
-              placeholder="Week 3, Q1 (iii)"
+              placeholder="e.g. Week 3, Q1 (iii)"
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
@@ -181,11 +181,7 @@ export default function StartScreen() {
           <button type="submit" className="btn btn-primary btn-large" disabled={action.busy}>
             {action.busy ? (mode === 'photo' ? 'Uploading…' : 'Starting…') : mode === 'photo' ? 'Read my proof' : 'Next: confirm my lines'}
           </button>
-          <p className="small muted">
-            {mode === 'photo'
-              ? 'Reading takes about 45 s a page. You then check what was read before anything is checked.'
-              : 'Next you confirm your lines. Nothing is checked until you do.'}
-          </p>
+          {mode === 'photo' && <p className="small muted">Reading takes about 45 s a page.</p>}
         </div>
       </form>
     </section>
