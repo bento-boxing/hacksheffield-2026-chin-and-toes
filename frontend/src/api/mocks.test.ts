@@ -171,6 +171,7 @@ function checkTaDetail(x: unknown, where: string) {
 const SESSION_MOCKS = [
   'get_session_awaiting_confirmation',
   'get_session_checking',
+  'get_session_denied',
   'get_session_done',
   'get_session_failed',
   'get_session_fixed',
@@ -187,7 +188,7 @@ const SESSION_MOCKS = [
   'post_stuck_resting',
 ]
 const ESCALATION_MOCKS = ['post_escalation_open', 'put_escalation', 'post_escalation_send']
-const TA_DETAIL_MOCKS = ['get_ta_escalation', 'post_ta_override']
+const TA_DETAIL_MOCKS = ['get_ta_escalation', 'post_ta_override', 'post_ta_deny']
 const OTHER_MOCKS = ['get_ta_escalations', 'get_session_log', 'get_student_patterns']
 
 describe('mock files', () => {

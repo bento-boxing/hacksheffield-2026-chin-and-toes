@@ -8,7 +8,7 @@ and so do the mock files, which are real backend output.
 
 ## Where things stand
 
-- The backend is built and tested: 17 endpoints, all described in `docs/api.md`.
+- The backend is built and tested: 18 endpoints, all described in `docs/api.md`.
 - `frontend/mocks/api/` holds one real response per step of the demo, generated from the running backend. A
   backend test compares every mock with the live response, so the mocks cannot drift.
 - `frontend/src/` is still the placeholder page from the first day. `src/api.ts` has the old types and the old
@@ -39,7 +39,7 @@ and so do the mock files, which are real backend output.
 | 11 | "Sent to your TA. You'll see their answer here." Then approved / denied / stale | `GET /sessions/{id}` | `get_session_resumed.json` |
 | 12 | **TA inbox** | `GET /ta/escalations` | `get_ta_escalations.json` |
 | 13 | **TA view of one line**: student line, readback, verdict, plus the internal Lean detail | `GET /ta/escalations/{eid}` | `get_ta_escalation.json` |
-| 14 | TA: "Approve: this step is fine" (optional note) or "Deny: the verdict stands" (reason + optional hint) | `POST /ta/escalations/{eid}/override`, `.../deny` (**proposed**, see `docs/api.md`) | `post_ta_override.json` (no deny mock yet) |
+| 14 | TA: "Approve: this step is fine" (optional note) or "Deny: the verdict stands" (reason + optional hint) | `POST /ta/escalations/{eid}/override`, `.../deny` | `post_ta_override.json`, `post_ta_deny.json` (then `get_session_denied.json`) |
 | 15 | Student's session after the TA accepted the line | `GET /sessions/{id}` | `get_session_resumed.json` |
 | 16 | Edit the proof and re-check (the "fix it" moment) | `POST /sessions/{id}/lines` again | `get_session_fixed.json` |
 | 17 | Observability panel: what each agent did, how long, why | `GET /sessions/{id}/log` | `get_session_log.json` |
@@ -93,11 +93,11 @@ export interface ProgressEvent {
 export interface Escalation {
   id: string; session_id: string; step: number
   trigger: 'hints_exhausted' | 'student_dispute' | 'not_justified_after_retries'
-  status: 'offered' | 'opened' | 'sent' | 'resolved' | 'denied' | 'stale'   // 'denied' is proposed
+  status: 'offered' | 'opened' | 'sent' | 'resolved' | 'denied' | 'stale'   // 'denied': the TA kept the verdict
   student_message: string
   // draft, to, mailto, eml: still returned by the backend, unused by the frontend (no email)
   ta_note: string | null       // the TA's note once approved (resolved) or denied
-  ta_hint?: string | null      // proposed: the TA's optional hint when denying
+  ta_hint: string | null       // the TA's optional hint when denying; null otherwise
   created_at: string; updated_at: string
 }
 
@@ -141,7 +141,7 @@ Every student-side `POST`/`PUT` on a session returns the whole `Session` (the es
    (`DEFAULT_APPROVE_NOTE`), and the student then sees just "Your TA accepted this line.". Deny takes a required
    reason (the button stays disabled until it is written) and an optional hint ("Something to think about",
    stored as `ta_hint`, shown to the student like a hint rung). Deny (`POST /ta/escalations/{eid}/deny`), the
-   optional override note and `ta_hint` are proposed in `docs/api.md` and not in the backend yet; a denied line
+   optional override note and `ta_hint` are in the backend since 29 Nov; a denied line
    keeps its verdict and hints.
 8. **Never show raw Lean to a student.** Student-facing fields contain none. The TA view (`view.lean`,
    `view.lean_message`, `view.tactic`) is the only place internal detail appears.

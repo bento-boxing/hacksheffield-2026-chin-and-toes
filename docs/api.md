@@ -302,7 +302,7 @@ problem left.
   owner: the email drafting in the escalation agent (draft, mailto, `.eml`) can be removed, and `open` can stop
   writing a draft.
 - **Status `denied`** (new): `sent` → `resolved` (approved) | `denied` (the TA kept the verdict). `ta_note`
-  holds the TA's note in both cases. A denied escalation stays as history after a re-check, like a resolved one.
+  holds the TA's note (`null` when the TA approved without one; always set on `denied`). A denied escalation stays as history after a re-check, like a resolved one.
   The line keeps its status and hints, so the student can keep working on it; the frontend does not offer
   "I'm still stuck" again on a line whose TA answer is `denied`.
 - **TA inbox**: `GET /ta/escalations` also lists `denied` escalations (so: sent, resolved, denied, stale). The

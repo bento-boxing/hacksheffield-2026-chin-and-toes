@@ -1,7 +1,7 @@
 # Handoff to the backend: what the frontend needs
 
 For Ella, from the frontend side. Written 29 Nov. The frontend is on branch `henri`, and it is built and tested on
-the mocks only. The contract changes it needs are in `docs/api.md` under **"No email; TA deny (proposed)"**; this
+the mocks only. The contract changes it needs are in `docs/api.md` under **"No email; TA deny"** (deny, the optional note and the mocks were built on 29 Nov: items 1 to 3 below are done); this
 note puts them in order.
 
 ## 1. Run it against the real backend first

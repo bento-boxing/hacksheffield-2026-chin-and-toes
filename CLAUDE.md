@@ -29,7 +29,7 @@ What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract
 - `backend/margin/escalation.py`: escalation rules, the email to the TA (template), mailto/.eml hand-over,
   TA override.
 - `backend/margin/supervisor.py` + `backend/main.py`: sessions, the plan/act/observe loop with a budget, human
-  checkpoints enforced in code, run log, memory, server-sent progress events. 17 endpoints.
+  checkpoints enforced in code, run log, memory, server-sent progress events. 18 endpoints.
 - `frontend/mocks/api/`: one mock per API response, **generated from the real backend** by
   `backend/tools/make_mocks.py`. The frontend builds from these and `docs/api.md`.
 - `frontend/`: still only the placeholder page. **Frontend work starts from `frontend/CLAUDE.md`**: the
