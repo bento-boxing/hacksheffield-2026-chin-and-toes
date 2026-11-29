@@ -17,6 +17,13 @@ _BANNED = re.compile(
     # escape hatches that could run code or smuggle a proof in
     r"|`|\$|@\[|⊢|\bmatch\b|\bwhere\b|\blet\b|\bhave\b|\bshow\b|\bderiving\b|\bnative_decide\b"
     r"|\bdecide\b|\bofReduceBool\b|\bLean\.|\bdbg_trace\b|\bpanic\b|\bmargin_\w*|\bstep\d+\b|\bmargin_goal\b"
+    # added after the prover review (a model reply ran a shell command through `run_meta`): commands and
+    # elaborators that run code, the `_root_` escape, IO monads under other names, string literals (a
+    # proposition never needs one), and a match alternative, which could end the statement and let a command
+    # follow it on the same line
+    r"|\brun_meta\b|\brun_elab\b|\brun_tac\b|\b_root_\b|\w+%|\bBaseIO\b|\bEIO\b|\bElab\b|\bMeta\."
+    r"|\bsimproc\b|\balias\b|\birreducible_def\b|\bunseal\b|\bunif_hint\b|\bcompile_def\b"
+    r"|\bcount_heartbeats\b|\bsleep\b|\"|\|[^|]*=>"
     # commands that change the context of everything after them
     r"|\bvariable\b|\binclude\b|\bomit\b|\buniverse\b|\binfix[lr]?\b|\bprefix\b|\bpostfix\b"
     r"|\bmacro_rules\b|\belab_rules\b|\bdeclare_syntax_cat\b|\binitialize\b|\bbuiltin_initialize\b"

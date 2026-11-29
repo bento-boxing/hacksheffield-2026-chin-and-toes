@@ -23,8 +23,10 @@ from .schemas import CheckResult, EmailDraft, EscalationTrigger, HintLadder, Lin
 
 SessionState = Literal["reading", "awaiting_confirmation", "formalising", "checking", "done", "failed"]
 RUNNING_STATES = ("reading", "formalising", "checking")
+# resolved = the TA accepted the line (override); denied = the TA kept margin's verdict (deny).
 # stale = sent, but the student re-checked the proof since, so its line number may mean another line now.
-EscalationStatus = Literal["offered", "opened", "sent", "resolved", "stale"]
+EscalationStatus = Literal["offered", "opened", "sent", "resolved", "denied", "stale"]
+DECIDED = ("resolved", "denied")  # the TA has answered; kept as history after a re-check
 CORRUPT_MESSAGE = ("Something went wrong on our side with this proof. Your lines are saved: "
                    "press Check to try again.")
 
@@ -50,6 +52,7 @@ class EscalationRecord(BaseModel):
     mailto: str | None = None
     eml: str | None = None
     ta_note: str | None = None
+    ta_hint: str | None = None  # the TA's optional hint when denying; None otherwise
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
 

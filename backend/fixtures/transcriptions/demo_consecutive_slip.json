@@ -1,0 +1,57 @@
+{
+  "id": "demo_consecutive_slip",
+  "role": "Demo proof with an expansion slip. It looks right: every later line is a valid step, but line 3 is wrong.",
+  "source": {
+    "pdf": null,
+    "pages": [],
+    "region": "typed demo proof"
+  },
+  "context": "",
+  "claim": "n(n+1) is even for every natural number n",
+  "lines": [
+    "Base case: 0·1 = 0 = 2·0, which is even.",
+    "Assume n(n+1) = 2m for some m.",
+    "Then (n+1)(n+2) = n(n+1) + 2n",
+    "= 2m + 2n",
+    "= 2(m + n).",
+    "So (n+1)(n+2) is even."
+  ],
+  "known_issues": [
+    "Line 3: (n+1)(n+2) = n(n+1) + 2(n+1), not n(n+1) + 2n. At n = 0 the left side is 2 and the right side is 0."
+  ],
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "assumption"
+    },
+    {
+      "step": 3,
+      "status": "false",
+      "counterexample_at": "n = 0"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "verified",
+      "depends_on": [
+        3
+      ]
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": false,
+    "proved_under": []
+  },
+  "transcribed_by": "orchestrator"
+}

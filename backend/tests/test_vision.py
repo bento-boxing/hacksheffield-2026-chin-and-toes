@@ -195,7 +195,7 @@ def page(text_rows: int = 3) -> bytes:
 def test_read_images_numbers_lines_across_pages(monkeypatch):
     fake = FakeChat(["Base: $T(1) = 1$\n$2^1 - 1 = 1$", "$T(k+1) = 2T(k) + 1$"])
     monkeypatch.setattr(vision.llm, "chat", fake)
-    tr = vision.read_images([page(), page()])
+    tr = vision.read_images([page(), page()], model="qwen3-vl:2b")  # the model that needs the think prefill
     assert tr.source == "model"
     assert [(ln.n, ln.page, ln.text) for ln in tr.lines] == [
         (1, 1, "Base: T(1) = 1"),
@@ -204,7 +204,7 @@ def test_read_images_numbers_lines_across_pages(monkeypatch):
     ]
     # role, the vision model, thinking switched off by the prefill, images on the user turn, unload at the end
     for c in fake.calls:
-        assert c["role"] == "vision" and c["model"] == config.VISION_MODEL
+        assert c["role"] == "vision" and c["model"] == "qwen3-vl:2b"
         assert c["messages"][-1] == {"role": "assistant", "content": vision.THINK_PREFILL}
         assert c["messages"][0]["role"] == "user" and len(c["messages"][0]["images"]) == 1
         assert "images" not in c and c["options"]["num_predict"] > 0
@@ -404,6 +404,203 @@ def test_marker_ink_flags_the_page(monkeypatch):  # item 8
     assert tr.lines[1].flag is None and tr.lines[2].flag is None
 
 
+# ---------------------------------------------------------------- several vision models
+
+
+def test_model_settings_table():
+    q = vision.model_settings("qwen3-vl:2b")
+    assert q["prompt"] == "unicode" and q["prefill"] is True and q["strips"] == 1 and q["num_predict"] == 1200
+    g = vision.model_settings("glm-ocr")
+    assert g["prompt"] == "ocr_text" and g["prefill"] is False and g["markdown"] is True and g["width"] == 1200
+    assert vision.PROMPTS["ocr_text"] == "Text Recognition:"  # GLM-OCR's own task prompt, word for word
+    assert vision.model_settings("qwen3.5:4b")["prefill"] is False
+    assert vision.model_settings("qwen3-vl:2b")["markdown"] is False  # "x ** 2" stays a power for the others
+    # an unknown model gets the defaults: free-form prompt, no prefill, whole page
+    u = vision.model_settings("some-new-vlm:7b")
+    assert u == vision.DEFAULTS and u["prefill"] is False and u["strips"] == 1
+    for name, entry in vision.MODELS.items():  # every entry only uses known keys and known prompts
+        assert set(entry) <= set(vision.DEFAULTS), name
+        assert vision.model_settings(name)["prompt"] in vision.PROMPTS, name
+
+
+@pytest.mark.parametrize("name, same_as", [
+    ("glm-ocr:latest", "glm-ocr"), ("glm-ocr:q8_0", "glm-ocr"), ("GLM-OCR", "glm-ocr"), ("  glm-ocr  ", "glm-ocr"),
+    ("qwen3-vl:latest", "qwen3-vl:2b"), ("qwen3-vl:2b-thinking-q4_K_M", "qwen3-vl:2b"), ("Qwen3.5:4B", "qwen3.5:4b"),
+])
+def test_tag_variants_get_the_models_settings(name, same_as):
+    assert vision.model_settings(name) == vision.model_settings(same_as)
+    assert vision.model_settings(name) != vision.DEFAULTS
+
+
+def test_unknown_model_logs_a_warning(caplog):
+    with caplog.at_level("WARNING", logger="margin.vision"):
+        vision.model_settings("mystery-vlm:1b")
+    assert "mystery-vlm:1b" in caplog.text
+
+
+def test_default_model_is_the_recommended_reader():
+    import os
+
+    if not os.environ.get("MARGIN_VISION_MODEL"):
+        assert config.VISION_MODEL == "glm-ocr"  # chosen after the three-way comparison
+
+
+def _sent_image(call) -> Image.Image:
+    import base64
+
+    return Image.open(io.BytesIO(base64.b64decode(call["messages"][0]["images"][0])))
+
+
+def wide_page() -> bytes:
+    im = Image.new("RGB", (2400, 900), "white")
+    ImageDraw.Draw(im).rectangle((100, 100, 2200, 200), fill="black")
+    return png(im)
+
+
+def test_read_images_uses_the_models_own_settings(monkeypatch):
+    fake = FakeChat(["Base: $ T(1) = 1 $", "x = 1", "y = 2"])
+    monkeypatch.setattr(vision.llm, "chat", fake)
+    vision.read_images([wide_page()], model=" glm-ocr ")
+    c = fake.calls[0]
+    assert c["model"] == "glm-ocr"  # trimmed
+    assert c["messages"] == [{"role": "user", "content": "Text Recognition:", "images": c["messages"][0]["images"]}]
+    assert _sent_image(c).width == 1200  # glm-ocr's configured width
+    # keyword arguments override the model's settings
+    vision.read_images([wide_page()], model="glm-ocr", width=640, prompt="ocr_formula")
+    assert _sent_image(fake.calls[1]).width == 640
+    assert fake.calls[1]["messages"][0]["content"] == "Formula Recognition:"
+    # selected by config.VISION_MODEL when no model is given
+    monkeypatch.setattr(config, "VISION_MODEL", "qwen3-vl:2b")
+    vision.read_images([wide_page()])
+    assert fake.calls[2]["model"] == "qwen3-vl:2b" and _sent_image(fake.calls[2]).width == 800
+    assert fake.calls[2]["messages"][-1] == {"role": "assistant", "content": vision.THINK_PREFILL}
+
+
+def test_glm_ocr_images_fit_its_context():
+    # 4,096 tokens: ~1,330 image tokens per megapixel + prompt + a full 1,200-token reply must fit.
+    g = vision.model_settings("glm-ocr")
+    assert g["max_pixels"] * 1335 / 1e6 + 50 + g["num_predict"] <= 4096
+    tall = Image.new("RGB", (1240, 1754), "white")  # an A4 phone photo at 150 dpi
+    out = vision.prepare(tall, width=g["width"], max_height=g["max_height"], max_pixels=g["max_pixels"])
+    assert out.width * out.height <= g["max_pixels"] * 1.001
+    # the test pages already fit, so their recorded replies stay valid (largest: 1191 x 1684)
+    page_ = Image.new("RGB", (1191, 1684), "white")
+    assert vision.prepare(page_, width=1200, max_height=2000, max_pixels=g["max_pixels"]).size == (1191, 1684)
+
+
+def test_markdown_bold_is_stripped_only_where_it_is_markdown():
+    # powers written with ** must survive, for every model
+    for powers in ["x ** 2 = y ** 2", "a**2 + b**2 = c**2", "2**n + 1 = 2**(n+1) - 1"]:
+        want = powers.replace("-", "−")
+        assert vision.clean_line(powers) == want
+        assert vision.convert_line(powers, markdown=True)[0] == want
+    # Markdown bold from a model that writes Markdown
+    assert vision.convert_line("**Base:** T(1) = 1", markdown=True)[0] == "Base: T(1) = 1"
+    assert vision.convert_line("**Inductive:** Assume T(k)", markdown=True)[0] == "Inductive: Assume T(k)"
+    assert vision.convert_line("so **T(n) ≤ 2n** holds", markdown=True)[0] == "so T(n) ≤ 2n holds"
+    # but not from one that does not
+    assert vision.clean_line("**Base:** T(1) = 1") == "**Base:** T(1) = 1"
+
+
+# Replies recorded from glm-ocr ("Text Recognition:", 1200 px, the shipped setting) on the private test pages:
+# LaTeX inside "$ ... $" with spaces.
+GLM_HANOI = (
+    "Base: $ T(1) = 1 $ (LHS)\n$ 2^{1}-1 = 1 $ (RHS)\nInductive: Assume $ T(k) = 2^{k}-1 $ for some $ k \\geq 1 $\n"
+    "Now, $ T(k+1) = 2 T(k) + 1 $\n$ = 2(2^{k}-1) + 1 $\n$ = 2 \\cdot 2^{k}-1 $\n$ = 2^{k+1}-1 $\nQ.E.D."
+)
+GLM_DST = (
+    "2) $ n^{2}+7 n=0 (n^{2}) $\ntrue: $ n^{2}+7 n $ is bounded by a multiple of $ n^{2} $ , e.g: $ c=2 $ : "
+    "$ 2 n^{2} \\geq n^{2}+7 n $ $ n (n-7) \\geq 0 $\n"
+    "$ \\therefore n_{0} \\geq 7 \\rightarrow $ remember the notation always uses $ \\geq $ ."
+)
+GLM_Q2 = (
+    "Base case: $n=1, 2HS=1$\n$nHS = \\frac{1}{2} (3.1^2 - 1) = \\frac{1}{2} (3 - 1) = 1$\nhence $2HS \\ge nHS$\n"
+    "Inductive step: Assume $T(k) \\ge \\frac{1}{2} (3k^2 - k)$\n$T(k+1) = T(k) + (3(k+1) - 2)$\n"
+    "$\\ge \\frac{1}{2} (3k^2 - k) + 3k + 1$"
+)
+# recorded on fc2_lgt_w3_q1iii page 1: display maths, Markdown bold, \left\lceil ... \right\rceil, T read as π
+GLM_Q1III = (
+    "$$\\pi(n) \\leq 2 \\log_2 n \\quad \\forall n \\geq 2$$\n"
+    "**Base:** $\\pi(2) = \\pi\\left(\\left\\lceil \\frac{2+1}{3} \\right\\rceil\\right) + 1$$\n"
+    "$$= \\pi(1) + 1 = 1 + 1 = 2 \\quad (\\text{LHS})$$\n"
+    "hence, $\\left\\lceil \\frac{n+1}{3} \\right\\rceil \\leq \\frac{(n+1) + 2}{3}$."
+)
+
+
+def test_glm_ocr_replies_parse_to_lines():
+    assert parse_reply(GLM_HANOI, markdown=True) == [
+        "Base: T(1) = 1 (LHS)", "2¹−1 = 1 (RHS)", "Inductive: Assume T(k) = 2ᵏ−1 for some k ≥ 1",
+        "Now, T(k+1) = 2 T(k) + 1", "= 2(2ᵏ−1) + 1", "= 2 · 2ᵏ−1", "= 2ᵏ⁺¹−1", "Q.E.D."]
+    assert parse_reply(GLM_DST, markdown=True) == [
+        "2) n²+7 n=0 (n²)", "true: n²+7 n is bounded by a multiple of n² , e.g: c=2 : 2 n² ≥ n²+7 n n (n−7) ≥ 0",
+        "∴ n₀ ≥ 7 → remember the notation always uses ≥ ."]
+    assert parse_reply(GLM_Q2, markdown=True) == [
+        "Base case: n=1, 2HS=1", "nHS = ½ (3.1² − 1) = ½ (3 − 1) = 1", "hence 2HS ≥ nHS",
+        "Inductive step: Assume T(k) ≥ ½ (3k² − k)", "T(k+1) = T(k) + (3(k+1) − 2)", "≥ ½ (3k² − k) + 3k + 1"]
+    assert parse_reply(GLM_Q1III, markdown=True) == [
+        "π(n) ≤ 2 log₂ n ∀ n ≥ 2", "Base: π(2) = π(⌈ (2+1)/3 ⌉) + 1", "= π(1) + 1 = 1 + 1 = 2 (LHS)",
+        "hence, ⌈ (n+1)/3 ⌉ ≤ ((n+1) + 2)/3."]
+    # nothing in these replies is left unconverted
+    assert all(not n for _, n in vision.parse_reply_detailed(GLM_HANOI + "\n" + GLM_DST + "\n" + GLM_Q2, True))
+
+
+# ---- flags for glm-ocr's typical misreads (each case is a real misread from the test set)
+
+def hints(lines, i, context=""):
+    return vision.flag_lines(lines, context=context)[i] or ""
+
+
+def test_flag_symbol_the_question_does_not_use():
+    q1iii = parse_reply(GLM_Q1III, markdown=True)
+    ctx = "T(1) = 1, T(n) = T(⌈n/3⌉) + 1\nT(n) ≤ 2 log₂ n for all n ≥ 2"
+    assert "Is this π meant to be T?" in hints(q1iii, 1, ctx)
+    assert "Is this π meant to be" in hints(q1iii, 1)  # without the context: a Greek letter used as a function
+    assert hints(["T(k+1) = 2T(k) + 1", "= 2(2ᵏ − 1) + 1"], 0, ctx) == ""
+    # ordinary notation is left alone: big-O, Θ, a variable times a bracket
+    for i in range(3):
+        assert hints(["n² + 7n = O(n²)", "n(n − 7) ≥ 0", "2ⁿ = Θ(2ⁿ⁻¹)"], i, "f = O(g)") == ""
+
+
+def test_flag_zero_for_big_o_comma_decimal_brackets_and_sets():
+    assert "Is this 0 meant to be the letter O (big-O)?" in hints(["2) n²+7 n=0 (n²)"], 0)
+    assert hints(["½ log₂(1) = ½ × 0 = 0 (RHS)"], 0) == ""
+    assert "comma after c₁" in hints(["c₁, 2ⁿ⁻¹ ≤ 2ⁿ"], 0)
+    assert hints(["∃ c₁, c₂ ∈ ℝ⁺"], 0) == ""
+    assert "multiplication dot" in hints(["RHS = ½(3.1² − 1) = 1"], 0)
+    assert "ceiling ⌈ ⌉ or a floor ⌊ ⌋" in hints(["then log₂([(n+1)/3]) ≤ log₂(((n+1)+2)/3)"], 0)
+    assert "Is ℝᵗ meant to be ℝ⁺?" in hints(["∃ c₁, c₂ ∈ ℝᵗ"], 0)
+
+
+def test_flag_lhs_rhs_misreads_and_ln_for_forall():
+    for bad in ["Base case: n=1, 2HS=1", "hence 2HS ≥ nHS", "Base: T(1) = 1 ( ∠ H S )", "T(1) = 1 (LMS)"]:
+        assert "meant to be LHS or RHS?" in hints([bad], 0), bad
+    for ok in ["Base: T(1) = 1 (LHS)", "2¹ − 1 = 1 (RHS)", "hence LHS ≥ RHS"]:
+        assert hints([ok], 0) == "", ok
+    lines = ["ii) Verify lower bound is T(n) ≥ ½ log₂ n ln n + 1", "Base case: T(1) = 1", "½ log₂(1) = 0"]
+    assert "Is this ln meant to be log, or ∀?" in hints(lines, 0)
+
+
+def test_flag_two_rows_merged_into_one_line_even_in_a_short_proof():
+    glm = parse_reply(GLM_DST, markdown=True)
+    assert "two lines run together" in hints(glm, 1)
+    correct = ["2) n² + 7n = O(n²)", "true: n² + 7n is bounded by a multiple of n², e.g.: c = 2 : 2n² ≥ n² + 7n",
+               "n(n − 7) ≥ 0", "∴ n₀ ≥ 7"]
+    assert vision.flag_lines(correct) == [None, None, None, None]
+
+
+def test_hints_stay_quiet_on_the_typed_fixtures():
+    """False flags: the typed fixtures are what the pages say, so the misread hints should almost never fire."""
+    from tests.vision_eval import FIXTURES
+
+    fired = []
+    for f in sorted(FIXTURES.glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        flags = vision.flag_lines(d["lines"], context=f"{d.get('context', '')}\n{d.get('claim', '')}")
+        fired += [(d["id"], t, x) for t, x in zip(d["lines"], flags) if x and "?" in x]
+    # one known case: the theta fixture joins two handwritten rows into its line 8
+    assert [x[0] for x in fired] == ["dst_sgt1_theta"], fired
+
+
 # ---------------------------------------------------------------- the private test set and the real model
 
 
@@ -418,7 +615,11 @@ def test_test_set_has_every_handwritten_fixture():
     ts = _test_set()
     if not ts.is_dir():
         pytest.skip("handwritten_notes/test_set/ is not on this machine")
-    for f in sorted((config.FIXTURES_DIR / "transcriptions").glob("*.json")):
+    from tests.vision_eval import FIXTURES
+
+    fixtures = sorted(FIXTURES.glob("*.json"))
+    assert len(fixtures) >= 10  # never pass vacuously
+    for f in fixtures:
         d = json.loads(f.read_text(encoding="utf-8"))
         if d["source"]["pdf"]:
             crops = sorted((ts / d["id"]).glob("page*.png"))

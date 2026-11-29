@@ -13,16 +13,24 @@ format: `cd backend && MARGIN_LEAN_DIR=<repo>/lean .venv/bin/python tools/make_m
 | Stage | Time |
 | --- | --- |
 | Reading a photo (`reading`) | about 45 s per page once the vision model is loaded, plus about 18 s to load it. |
-| Formalising (`formalising`) | instant for a proof in the golden store (`MARGIN_GOLDEN=1`); live, 1 to 4 minutes (8-line proof: 48 s, then 86 s for the retry of 2 lines). |
-| Checking (`checking`) | 15 to 70 s (2 to 3 Lean runs; 21 s for the demo proof), plus about 25 s if Lean is cold. The server warms Lean up when it starts: see `/health`. |
+| Formalising (`formalising`) | instant for a proof in the golden store (`MARGIN_GOLDEN=1`); live, 2 to 6 minutes (8-line proof: 48 s, then 86 s for the retry of 2 lines; 6-line live demo proof in its rehearsed wording: one model call of about 50 s, 127 s from confirm to `done` with stored proofs being checked alongside). |
+| Checking (`checking`) | 15 to 70 s (2 to 3 Lean runs; 21 s for the demo proof alone, 49 s while a live formalise had the model busy; the short stored proofs 4 to 33 s), plus about 25 s if Lean is cold, and longer when other Lean work holds the two Lean slots (121 s measured once with another program's tests holding one of them). Up to six Lean runs (about 80 s) for a long proof with an untranslatable line. The server warms Lean up when it starts: see `/health`. |
 | First hint on a line | instant with template hints (`MARGIN_HINTS=template`); with the model, 20 to 150 s (42 s measured). Later hints are instant. |
 | Everything else | well under a second. |
+
+**Several proofs at once.** Two sessions' runs go at the same time (`MARGIN_MAX_RUNS`, default 2), so a stored
+proof can be checked while another session is in a long live formalise. They share the machine: one model call at a
+time and two Lean processes at most, so a Lean check can be slower while the model is busy (see the table). A proof in the
+golden store with template hints never calls or waits for the model. A third session waits for a free run: its
+`progress` says "Another proof is being checked: yours is next." and its `budget` clock starts only when its run
+starts. Each session still has at most one run, and its event stream carries only its own events.
 
 ## Overview
 
 A **session** is one proof going through margin. The student uploads a photo (or types the lines), confirms the
 lines, gets a verdict per line, asks for hints one at a time, and can escalate a line to their TA. The TA can
-accept a line ("this step is fine"), and the student's session picks that up.
+accept a line ("this step is fine") or keep margin's verdict with a reason and a hint, and the student's session
+picks that up. 18 endpoints:
 
 | Method and path | What it does |
 | --- | --- |
@@ -36,9 +44,10 @@ accept a line ("this step is fine"), and the student's session picks that up.
 | `POST /sessions/{id}/escalations/{eid}/open` | Open an offer: writes the email draft. |
 | `PUT /sessions/{id}/escalations/{eid}` | Save the student's edits to the draft. |
 | `POST /sessions/{id}/escalations/{eid}/send` | Hand the reviewed draft over: mailto link and .eml text. |
-| `GET /ta/escalations` | TA inbox: every sent escalation. |
+| `GET /ta/escalations` | TA inbox: every sent, answered (resolved or denied) and stale escalation. |
 | `GET /ta/escalations/{eid}` | Everything the TA needs to judge one line. |
-| `POST /ta/escalations/{eid}/override` | TA accepts the line, with a note. |
+| `POST /ta/escalations/{eid}/override` | TA accepts the line, with an optional note. |
+| `POST /ta/escalations/{eid}/deny` | TA keeps margin's verdict, with a reason and an optional hint. |
 | `GET /sessions/{id}/log` | Run log: what each agent did, how long, why. |
 | `GET /students/{student_id}/patterns` | Memory: mistake types seen, "pattern spotted", practice questions. |
 | `POST /check` | Typed lines in, check result out, in one synchronous call. |
@@ -53,7 +62,7 @@ Every error is an HTTP status with `{"detail": "<a sentence safe to show the stu
 
 | Status | When |
 | --- | --- |
-| `400` | The request is malformed (e.g. no lines, empty note). |
+| `400` | The request is malformed (e.g. no lines, an empty note on deny). |
 | `404` | No such session, step or escalation. |
 | `409` | Not allowed in the current state (the human checkpoints below). The `detail` says why. |
 | `413` | An upload is too big (more than 10 MB per image, or more than 6 images). |
@@ -65,8 +74,9 @@ Every error is an HTTP status with `{"detail": "<a sentence safe to show the stu
 
 - No check runs before the student has confirmed the lines (`POST /sessions/{id}/lines`).
 - An escalation cannot be sent before the student has opened it, which is when its draft is written.
-- A TA override needs a non-empty note, and only works on an escalation the student has sent, for the proof as
-  it was checked (re-checking makes a sent escalation `stale`).
+- A TA decision (override or deny) only works on an escalation the student has sent, for the proof as it was
+  checked (re-checking makes a sent escalation `stale`), and only once (a decided escalation is `resolved` or
+  `denied` for good). A deny needs a non-empty note (why the verdict stands); an override's note is optional.
 
 ---
 
@@ -266,14 +276,48 @@ their own mail app. margin itself never sends email (it works with Wi-Fi off).
 | Field | Meaning |
 | --- | --- |
 | `trigger` | `hints_exhausted` (stuck after 3 hints), `student_dispute`, or `not_justified_after_retries`. |
-| `status` | `offered` → `opened` (draft written) → `sent` (handed to the mail app) → `resolved` (the TA overrode the verdict). A `sent` escalation becomes `stale` when the student re-checks the proof (`POST /lines`): its line number may now mean a different line, so the TA can no longer act on it. Show it greyed out ("You changed this proof after asking"). |
+| `status` | `offered` → `opened` (draft written) → `sent` (handed to the mail app) → `resolved` (the TA overrode the verdict) or `denied` (the TA kept the verdict, see below). A `sent` escalation becomes `stale` when the student re-checks the proof (`POST /lines`): its line number may now mean a different line, so the TA can no longer act on it. Show it greyed out ("You changed this proof after asking"). |
 | `student_message` | What the student wrote when disputing. |
 | `draft` | `null` until opened. Then `{"subject": "...", "body": "..."}`: the student reviews and edits it. |
 | `to` | The TA's address. May be `""`: the student fills it in. |
 | `mailto`, `eml` | Set by `send`: a `mailto:` link to open the mail app, and the same email as `.eml` text (offer it as a download). |
-| `ta_note` | The TA's note, once resolved. |
+| `ta_note` | The TA's note once decided: on a `denied` escalation always set (why the verdict stands); on a `resolved` one the TA's note, or `null` if the TA approved without one. |
+| `ta_hint` | `string \| null`. The TA's optional hint when denying ("Something to think about"); `null` otherwise (and on every escalation that is not `denied`). Show it styled like a hint, as a nudge rather than an answer. |
 
-At most one unresolved escalation per line: asking again returns the session with the existing one.
+At most one open escalation per line in a check: asking again (stuck or dispute) returns the session with the
+existing one. "Open" covers `offered`, `opened`, `sent` and `denied`: once the TA has denied a line, stuck and
+dispute on it create nothing new until the student re-checks. A `resolved` line is accepted and has no
+problem left.
+
+### No email; TA deny
+
+(Frontend, 29 Nov. Deny, `ta_hint` and the optional override note are implemented in the backend.)
+
+- **No email any more.** The frontend no longer uses `draft`, `to`, `mailto`, `eml`, or
+  `PUT /sessions/{id}/escalations/{eid}`, and shows no email anywhere (student or TA). Everything happens inside
+  margin: the student sees what will go to the TA (the line, margin's verdict, their reason) and presses
+  **Confirm send**, which calls `POST .../open` then `POST .../send` (no body) in sequence. `open` + `send` now
+  just mean "the student confirmed sending this line to the TA's inbox in margin"; the human checkpoint is that
+  press. The sections above that describe the email are kept for reference only. Proposal for the backend
+  owner: the email drafting in the escalation agent (draft, mailto, `.eml`) can be removed, and `open` can stop
+  writing a draft.
+- **Status `denied`** (new): `sent` → `resolved` (approved) | `denied` (the TA kept the verdict). `ta_note`
+  holds the TA's note (`null` when the TA approved without one; always set on `denied`). A denied escalation stays as history after a re-check, like a resolved one.
+  The line keeps its status and hints, so the student can keep working on it; the frontend does not offer
+  "I'm still stuck" again on a line whose TA answer is `denied`.
+- **TA inbox**: `GET /ta/escalations` also lists `denied` escalations (so: sent, resolved, denied, stale). The
+  frontend shows them in two tabs: Open (`sent`) and Closed (`resolved`, `denied`, `stale`).
+- **Endpoint** `POST /ta/escalations/{eid}/deny`, below. Body `{"note": "...", "hint": "..."}`: `note`
+  (why the verdict stands) is required; `hint` (something for the student to think about) is optional (a string,
+  or omitted).
+- **Escalation field `ta_hint`** (see "Escalation"): the TA's optional hint when denying, `null` otherwise.
+
+- **Override `note` is optional.** Approving a step needs no comment: an empty or missing `note` on
+  `POST /ta/escalations/{eid}/override` gives `ta_note` `null` and the line's reason exactly
+  "Accepted by your TA.". (The frontend may stop sending "This step is fine." for an empty note.)
+- **Offline sending (frontend only, no API change).** The frontend queues **Confirm send** on the student's
+  laptop while it is offline (a demo switch simulates this) and replays `open` + `send` for each queued question,
+  in order, once it is back online. A `409`/`404` on replay drops that question (its `detail` is shown).
 
 ---
 
@@ -419,6 +463,9 @@ Mock: `post_dispute.json`.
 
 ### POST /sessions/{id}/escalations/{eid}/open
 
+(The frontend now calls `open` then `send` together when the student presses Confirm send, and ignores the
+draft. See "No email; TA deny".)
+
 Open an offer. **This writes the email draft**, so the student reads it before anything can be sent. **Frontend
 calls it** when the student presses Open on an offer. Calling it again returns the same draft.
 
@@ -429,6 +476,8 @@ Errors: `404`; `503` if no draft could be written (rare: there is a template fal
 Mock: `post_escalation_open.json`.
 
 ### PUT /sessions/{id}/escalations/{eid}
+
+(No longer used by the frontend: there is no email to edit. See "No email; TA deny".)
 
 Save the student's edits. **Frontend calls it** when the student edits the draft (on blur or on "Save").
 
@@ -442,6 +491,8 @@ Errors: `404`; `409` not opened yet, or already sent.
 Mock: `put_escalation.json`.
 
 ### POST /sessions/{id}/escalations/{eid}/send
+
+(The frontend sends no body and ignores `to`, `mailto` and `eml`: the line goes to the TA's inbox in margin.)
 
 Hand the reviewed draft to the student's mail app. **Frontend calls it** when the student presses Send; then
 open `mailto` (`window.location.href = mailto`) and offer `eml` as a download.
@@ -462,7 +513,7 @@ Mock: `post_escalation_send.json`.
 
 ### GET /ta/escalations
 
-The TA inbox: every sent, resolved or stale escalation, newest first. **Frontend calls it** on the TA screen.
+The TA inbox: every sent, resolved, denied or stale escalation, newest first. **Frontend calls it** on the TA screen.
 For a `stale` item `student_line` is `""` and `status_of_step` is `null` (the student has changed the proof).
 
 → `200`
@@ -495,7 +546,8 @@ Mock: `get_ta_escalation.json`.
 
 ### POST /ta/escalations/{eid}/override
 
-The TA accepts the line. **Frontend calls it** when the TA presses "This step is fine" with a note.
+The TA accepts the line. **Frontend calls it** when the TA presses "Approve", with an optional note (empty → the
+note may be left out).
 
 ```json
 {"note": "k = 1 only for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof."}
@@ -508,10 +560,44 @@ session shows this on its next `GET`.
 The accepted line's `counterexample`, `passes_with` and `depends_on` are cleared (the TA has judged the line
 as a whole).
 
-Errors: `400` **empty note**; `404` no such escalation; `409` the escalation has not been sent yet (offered or
-opened), is already resolved, is `stale`, or the student is re-checking the proof right now.
+With no note (no body, `{}`, `null` or blank) the line's reason is exactly "Accepted by your TA." and `ta_note`
+is `null`.
+
+Unsent offers (`offered`, `opened`) on lines the override fixed (a problem before, plainly verified now, e.g. a
+line that rested on the accepted one) are dropped, as a re-check would drop them. Sent escalations are kept, and
+so is an offer on a line that was fine all along.
+
+Errors: `404` no such escalation; `409` the escalation has not been sent yet (offered or opened), is already
+decided (`resolved` or `denied`), is `stale`, or the student is re-checking the proof right now.
 
 Mocks: `post_ta_override.json`, then `get_session_resumed.json` (the student's view afterwards).
+
+### POST /ta/escalations/{eid}/deny
+
+The TA keeps margin's verdict. **Frontend calls it** when the TA presses "Deny" with a reason (required) and,
+optionally, a hint.
+
+```json
+{"note": "Line 5 uses the hypothesis at k = 1 when n = 2, where it does not hold.", "hint": "What is k when n = 2?"}
+```
+`hint` is optional: a string, or omitted (the frontend omits it when the TA leaves it empty). Missing, `null` or
+blank gives `ta_hint: null`.
+
+→ `200` the same shape as `GET /ta/escalations/{eid}`, updated: the escalation is `denied` with `ta_note` set and
+`ta_hint` set to the hint (`null` if none was given).
+The step is unchanged (status, reason, counterexample, `passes_with`, `depends_on`) and its revealed hints are
+kept. No Lean run. The student's session shows the denied escalation (with the note) on its next `GET`, and the
+TA inbox keeps listing it.
+
+Errors (as for override): `400` **empty note** (an empty `hint` is fine); `404` no such escalation; `409` the escalation has not been sent
+yet (offered or opened), is already decided (resolved or denied), is `stale`, or the student is re-checking the
+proof right now. Override on a `denied` escalation is also a `409`.
+
+A denied escalation stays as history after a re-check, like a resolved one, and the inbox keeps listing it
+(its `GET /ta/escalations/{eid}` then answers `409`, as for a resolved one from an earlier check).
+
+Mocks: `post_ta_deny.json`, then `get_session_denied.json` (the student's session with the denied escalation,
+its note and hint).
 
 ### GET /sessions/{id}/log
 
@@ -645,7 +731,9 @@ times and the run log's seconds are from the real run.
 5. Still stuck: `post_stuck.json` (an offer). (A dispute instead would give `post_dispute.json`.)
 6. Open the offer: `post_escalation_open.json` (the draft). Edit: `put_escalation.json`. Send:
    `post_escalation_send.json`.
-7. TA: `get_ta_escalations.json`, `get_ta_escalation.json`, `post_ta_override.json`.
+7. TA: `get_ta_escalations.json`, `get_ta_escalation.json`, `post_ta_override.json`. Or the TA keeps the
+   verdict on the dispute about line 5 (the second session): `post_ta_deny.json`, then the student's session
+   `get_session_denied.json` (the denied escalation, with the TA's note and hint; line 5 unchanged).
 8. The student's session afterwards: `get_session_resumed.json`. Line 5 accepted by the TA, line 6 plainly
    verified, `proved_under: []`.
 9. Any time: `get_session_log.json`, `get_student_patterns.json`, `events_example.txt`.

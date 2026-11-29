@@ -8,15 +8,19 @@ and so do the mock files, which are real backend output.
 
 ## Where things stand
 
-- The backend is built and tested: 17 endpoints, all described in `docs/api.md`.
+- The backend is built and tested: 18 endpoints, all described in `docs/api.md`.
 - `frontend/mocks/api/` holds one real response per step of the demo, generated from the running backend. A
   backend test compares every mock with the live response, so the mocks cannot drift.
 - `frontend/src/` is still the placeholder page from the first day. `src/api.ts` has the old types and the old
   single call: replace it (types to paste are below).
 - You need no backend, no Lean and no models. Everything can be built against the mocks on Windows:
   `cd frontend && pnpm install && pnpm dev` (`VITE_USE_MOCKS=true` is the default, in `frontend/.env`).
-- The contract is stable. Three backend experiments are still running (a better handwriting reader, a better
-  formaliser, a prover for hard lines); none of them changes a request or a response.
+- The contract is stable. The backend experiments are finished; none of them changed a request or a response.
+  The mocks were regenerated on 29 Nov: ids and timings changed, no field did.
+- Two sessions can run at once: in the demo a live proof is translated in the background (1 to 2 minutes) while
+  other proofs are checked. So the UI must let the presenter leave a running session, start or open another, and
+  come back (a session list, or at least the session id in the URL). A third session waits; its
+  `progress.message` says so.
 
 ## The flow: screen → call → mock
 
@@ -30,12 +34,12 @@ and so do the mock files, which are real backend output.
 | 6 | "Give me a hint" / "Another hint" on a line (one at a time, three in all) | `POST /sessions/{id}/steps/{n}/hint` | `post_hint_1.json`, `_2`, `_3` |
 | 7 | "I'm still stuck" (after three hints) | `POST .../steps/{n}/stuck` | `post_stuck.json`, `post_stuck_resting.json` |
 | 8 | "I think this line is right" (with the student's reason) | `POST .../steps/{n}/dispute` | `post_dispute.json` |
-| 9 | Open the "ask your TA" offer: shows the email draft | `POST /sessions/{id}/escalations/{eid}/open` | `post_escalation_open.json` |
-| 10 | Edit the draft | `PUT /sessions/{id}/escalations/{eid}` | `put_escalation.json` |
-| 11 | Send: open the `mailto` link and offer the `.eml` as a download | `POST .../escalations/{eid}/send` | `post_escalation_send.json` |
+| 9 | The "ask your TA" card shows what the TA will get: the line, margin's verdict in words, the student's reason | (an `offered` escalation in the session) | `post_stuck.json`, `post_dispute.json` |
+| 10 | **Confirm send**: `open` then `send` in sequence (only `send` if already `opened`) | `POST .../escalations/{eid}/open`, then `.../send` (no body) | `post_escalation_open.json`, `post_escalation_send.json` |
+| 11 | "Sent to your TA. You'll see their answer here." Then approved / denied / stale | `GET /sessions/{id}` | `get_session_resumed.json` |
 | 12 | **TA inbox** | `GET /ta/escalations` | `get_ta_escalations.json` |
 | 13 | **TA view of one line**: student line, readback, verdict, plus the internal Lean detail | `GET /ta/escalations/{eid}` | `get_ta_escalation.json` |
-| 14 | TA: "This step is fine" with a note | `POST /ta/escalations/{eid}/override` | `post_ta_override.json` |
+| 14 | TA: "Approve: this step is fine" (optional note) or "Deny: the verdict stands" (reason + optional hint) | `POST /ta/escalations/{eid}/override`, `.../deny` | `post_ta_override.json`, `post_ta_deny.json` (then `get_session_denied.json`) |
 | 15 | Student's session after the TA accepted the line | `GET /sessions/{id}` | `get_session_resumed.json` |
 | 16 | Edit the proof and re-check (the "fix it" moment) | `POST /sessions/{id}/lines` again | `get_session_fixed.json` |
 | 17 | Observability panel: what each agent did, how long, why | `GET /sessions/{id}/log` | `get_session_log.json` |
@@ -89,12 +93,11 @@ export interface ProgressEvent {
 export interface Escalation {
   id: string; session_id: string; step: number
   trigger: 'hints_exhausted' | 'student_dispute' | 'not_justified_after_retries'
-  status: 'offered' | 'opened' | 'sent' | 'resolved' | 'stale'
+  status: 'offered' | 'opened' | 'sent' | 'resolved' | 'denied' | 'stale'   // 'denied': the TA kept the verdict
   student_message: string
-  draft: { subject: string; body: string } | null   // null until opened
-  to: string
-  mailto: string | null; eml: string | null         // set by send
-  ta_note: string | null
+  // draft, to, mailto, eml: still returned by the backend, unused by the frontend (no email)
+  ta_note: string | null       // the TA's note once approved (resolved) or denied
+  ta_hint: string | null       // the TA's optional hint when denying; null otherwise
   created_at: string; updated_at: string
 }
 
@@ -130,10 +133,16 @@ Every student-side `POST`/`PUT` on a session returns the whole `Session` (the es
    still stuck" once three are shown.
 5. **`stuck` can answer with a `notice` instead of an offer** (on a line that rests on another): show the notice
    and link to the line it names.
-6. **The email is the student's to send.** Opening the offer is what writes the draft; "Send" is refused before
-   that. After send, open `mailto` and offer `eml` as a download, saved exactly as given
-   (`new Blob([eml], { type: 'message/rfc822' })`). margin itself never sends anything.
-7. **The TA must give a note** to accept a line (empty note → 400).
+6. **Nothing reaches the TA before Confirm send.** There is no email: the escalation card shows exactly what the
+   TA will see, and only the student's "Confirm send" calls `open` + `send`, which put the line in the TA's inbox
+   inside margin.
+7. **Approve needs no comment; Deny needs a reason.** Approve takes an optional note and is one click; while the
+   backend still rejects an empty override note (400), an empty note is sent as "This step is fine."
+   (`DEFAULT_APPROVE_NOTE`), and the student then sees just "Your TA accepted this line.". Deny takes a required
+   reason (the button stays disabled until it is written) and an optional hint ("Something to think about",
+   stored as `ta_hint`, shown to the student like a hint rung). Deny (`POST /ta/escalations/{eid}/deny`), the
+   optional override note and `ta_hint` are in the backend since 29 Nov; a denied line
+   keeps its verdict and hints.
 8. **Never show raw Lean to a student.** Student-facing fields contain none. The TA view (`view.lean`,
    `view.lean_message`, `view.tactic`) is the only place internal detail appears.
 9. **`failed` is a normal state**: show `message`, keep the lines, let the student press Check again.
@@ -163,6 +172,18 @@ Open `new EventSource(`${BACKEND}/sessions/${id}/events`)` straight after `POST 
 `progress.message`. With mocks, replay `events_example.txt`. Real timings: reading a photo takes about 45 s a
 page; the check about 20 s; turning lines into Lean is instant for the stored demo proof and 2 to 4 minutes
 otherwise. Design the progress display for a wait of minutes.
+
+## Offline sending (demo)
+
+Reading, checking and hints run on the laptop and never need a network; only handing a line to the TA does.
+`src/lib/connectivity.ts` holds the online state (`navigator.onLine` and not the demo switch "Simulate offline",
+the header pill, persisted in localStorage) and a send queue in localStorage. **Confirm send** while offline
+queues the question (the card shows "Waiting to send" with "Don't send") and calls nothing; when the state flips
+back to online the queue is replayed in order with the usual `open` + `send` (409/404 drops an item with a toast;
+a network error keeps it). Only the disputed line and the student's reason ever leave the device. The checking
+flow is not gated. The header also shows the TA's open count (polls `GET /ta/escalations` every 10 s while the tab
+is visible) and "Your proof · N new" for TA replies the student has not seen yet (`src/lib/badges.ts`). In the
+mocks, the static TA inbox item only appears when there is no student session.
 
 ## Running against the real backend
 

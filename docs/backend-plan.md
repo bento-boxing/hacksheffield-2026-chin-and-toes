@@ -342,9 +342,10 @@ Builds against the stubs of parts 1 to 5 with fakes, so it does not wait for the
    three. It makes real decisions, each logged: re-formalise only the `translation_failed` steps once if budget
    remains; fall back to the golden store or to typed input on timeout or agent failure; stop and offer
    escalation when the budget runs out. Budget: at most 12 agent actions and a wall-clock limit (default 10
-   minutes; a formalise call alone can take 2 to 4). Agents run in one worker thread; one run at a time.
+   minutes; a formalise call alone can take 2 to 4). Up to `MARGIN_MAX_RUNS` runs (default 2) go at once; a further one waits its turn.
 3. **Human checkpoints enforced in code:** no check before the lines are confirmed; no "sent" before the
-   student has opened the draft; no override without a TA note.
+   student has opened the draft; a TA decision only on a sent escalation of the current check (a deny needs a
+   note; an override's note is optional, decided 29 Nov).
 4. **Storage:** one JSON file per session in `config.DATA_DIR`, plus one for student profiles. Survives a
    restart, so a session can resume after a TA override. The full hint ladder is stored here, never in
    `StepResult.hints`, which holds only revealed hints.

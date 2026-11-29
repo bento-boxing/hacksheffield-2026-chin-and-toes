@@ -51,7 +51,12 @@ class SendIn(BaseModel):
 
 
 class OverrideIn(BaseModel):
-    note: str = ""
+    note: str | None = None  # optional: none or blank gives "Accepted by your TA."
+
+
+class DenyIn(BaseModel):
+    note: str | None = None  # required (400 if missing or blank)
+    hint: str | None = None  # optional
 
 
 class CheckIn(BaseModel):
@@ -252,8 +257,12 @@ def create_app(agents: Agents | None = None, supervisor: Supervisor | None = Non
         return sup.ta_detail(eid)
 
     @app.post("/ta/escalations/{eid}/override")
-    def ta_override(eid: str, body: OverrideIn):
-        return sup.override(eid, body.note)
+    def ta_override(eid: str, body: OverrideIn | None = None):
+        return sup.override(eid, body.note if body else None)
+
+    @app.post("/ta/escalations/{eid}/deny")
+    def ta_deny(eid: str, body: DenyIn | None = None):
+        return sup.deny(eid, body.note if body else None, body.hint if body else None)
 
     # ------------------------------------------------------------ one-shot check
 

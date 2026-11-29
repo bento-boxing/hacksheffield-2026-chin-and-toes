@@ -1,9 +1,9 @@
 {
-  "session_id": "s-2fe28a8e",
+  "session_id": "s-1cae7658",
   "entries": [
     {
       "seq": 1,
-      "at": "2026-11-28T23:15:33Z",
+      "at": "2026-11-29T04:17:58Z",
       "run": 1,
       "turn": null,
       "by": "student",
@@ -25,7 +25,7 @@
     },
     {
       "seq": 2,
-      "at": "2026-11-28T23:15:33Z",
+      "at": "2026-11-29T04:17:58Z",
       "run": 1,
       "turn": 1,
       "by": "supervisor",
@@ -47,7 +47,7 @@
     },
     {
       "seq": 3,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": 2,
       "by": "supervisor",
@@ -58,7 +58,7 @@
       "action": "check_proof(8 steps)",
       "outcome": "ok",
       "source": "code",
-      "seconds": 31.77,
+      "seconds": 29.41,
       "model_calls": 0,
       "tokens": 0,
       "retries": 0,
@@ -69,11 +69,11 @@
     },
     {
       "seq": 4,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": 3,
       "by": "supervisor",
-      "observed": "state checking; 8 lines confirmed; formalised (golden); result in, memory not updated; budget 2/12 actions, 32 s of 600",
+      "observed": "state checking; 8 lines confirmed; formalised (golden); result in, memory not updated; budget 2/12 actions, 29 s of 600",
       "decision": "remember",
       "why": "a new result has not been added to the student's memory",
       "agent": "memory",
@@ -91,17 +91,17 @@
     },
     {
       "seq": 5,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": 4,
       "by": "supervisor",
-      "observed": "state checking; 8 lines confirmed; formalised (golden); result in; budget 2/12 actions, 32 s of 600",
+      "observed": "state checking; 8 lines confirmed; formalised (golden); result in; budget 2/12 actions, 29 s of 600",
       "decision": "offer_escalation",
       "why": "lines that stay not_justified or translation_failed after the retries get a TA offer",
       "agent": "escalation",
-      "action": "should_escalate",
-      "outcome": "error",
-      "source": null,
+      "action": "should_escalate(each not_justified/translation_failed step)",
+      "outcome": "ok",
+      "source": "code",
       "seconds": 0.0,
       "model_calls": 0,
       "tokens": 0,
@@ -109,15 +109,15 @@
       "critic_rejections": 0,
       "cache_hits": 0,
       "lean_runs": 0,
-      "message": "invalid: IndexError"
+      "message": "no offers needed"
     },
     {
       "seq": 6,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": 5,
       "by": "supervisor",
-      "observed": "state checking; 8 lines confirmed; formalised (golden); result in; budget 2/12 actions, 32 s of 600",
+      "observed": "state checking; 8 lines confirmed; formalised (golden); result in; budget 2/12 actions, 29 s of 600",
       "decision": "finish",
       "why": "nothing left to do until the student acts",
       "agent": null,
@@ -135,7 +135,7 @@
     },
     {
       "seq": 7,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
@@ -157,7 +157,7 @@
     },
     {
       "seq": 8,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
@@ -179,7 +179,7 @@
     },
     {
       "seq": 9,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
@@ -201,7 +201,7 @@
     },
     {
       "seq": 10,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
@@ -219,15 +219,15 @@
       "critic_rejections": 0,
       "cache_hits": 0,
       "lean_runs": 0,
-      "message": "offer e-65bf1f4a created (hints_exhausted)"
+      "message": "offer e-8c7efd30 created (hints_exhausted)"
     },
     {
       "seq": 11,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
-      "observed": "escalation e-65bf1f4a offered, no draft",
+      "observed": "escalation e-8c7efd30 offered, no draft",
       "decision": "open",
       "why": "the student opened the offer: write the draft now",
       "agent": "escalation",
@@ -245,11 +245,11 @@
     },
     {
       "seq": 12,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "student",
-      "observed": "escalation e-65bf1f4a opened, draft reviewed",
+      "observed": "escalation e-8c7efd30 opened, draft reviewed",
       "decision": "send",
       "why": "the student has seen the draft: hand it to their mail app",
       "agent": "escalation",
@@ -267,11 +267,11 @@
     },
     {
       "seq": 13,
-      "at": "2026-11-28T23:16:05Z",
+      "at": "2026-11-29T04:18:28Z",
       "run": 1,
       "turn": null,
       "by": "ta",
-      "observed": "escalation e-65bf1f4a sent, TA note given",
+      "observed": "escalation e-8c7efd30 sent, TA note given",
       "decision": "override",
       "why": "the TA accepted line 5 with a note",
       "agent": "escalation",
@@ -302,7 +302,7 @@
     },
     "checker": {
       "actions": 1,
-      "seconds": 31.77,
+      "seconds": 29.41,
       "model_calls": 0,
       "tokens": 0,
       "retries": 0,
@@ -348,7 +348,7 @@
   "budget": {
     "actions_used": 2,
     "actions_max": 12,
-    "seconds_used": 32.1,
+    "seconds_used": 29.7,
     "seconds_max": 600.0
   }
 }

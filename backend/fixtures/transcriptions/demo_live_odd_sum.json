@@ -1,0 +1,52 @@
+{
+  "id": "demo_live_odd_sum",
+  "role": "Candidate for the one fully live run in the demo (handwritten, read by the vision model, translated by the text model, nothing stored). Deliberately NOT in fixtures/proofs.",
+  "source": {
+    "pdf": null,
+    "pages": [],
+    "region": "typed demo proof"
+  },
+  "context": "S(1) = 1, S(n+1) = S(n) + 2n + 1",
+  "claim": "S(n) = n² for all n ≥ 1",
+  "lines": [
+    "Base: S(1) = 1 = 1².",
+    "Assume S(k) = k² for some k ≥ 1.",
+    "Then S(k+1) = S(k) + 2k + 1",
+    "= k² + 2k + 1",
+    "= (k+1)².",
+    "So S(n) = n² for all n ≥ 1."
+  ],
+  "known_issues": [],
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "assumption"
+    },
+    {
+      "step": 3,
+      "status": "verified"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "note"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  },
+  "transcribed_by": "orchestrator",
+  "rehearsal": "29 Nov: 6 live runs with qwen3:8b, one model call and no repair each, identical output; about 50 s of model time plus 4 s of Lean on a quiet machine. Keep the recurrence additive: with S(n) = S(n−1) + (2n − 1) the model rewrote lines 4 and 5 and they were rejected."
+}

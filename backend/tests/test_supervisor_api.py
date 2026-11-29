@@ -105,7 +105,7 @@ def test_whole_flow_typed_to_resume(client, sup, parts):
     assert [i["id"] for i in inbox] == [eid] and inbox[0]["status_of_step"] == "missing_condition"
     d = client.get(f"/ta/escalations/{eid}").json()
     assert d["view"]["lean"] == "fake_prop_5" and len(d["view"]["hints_revealed"]) == 3
-    assert client.post(f"/ta/escalations/{eid}/override", json={"note": "   "}).status_code == 400  # needs a note
+    assert client.post(f"/ta/escalations/{eid}/deny", json={"note": "   "}).status_code == 400  # deny needs a note
     d = client.post(f"/ta/escalations/{eid}/override", json={"note": "T(3) checked directly. Fine."}).json()
     assert d["escalation"]["status"] == "resolved" and d["escalation"]["ta_note"] == "T(3) checked directly. Fine."
     assert client.post(f"/ta/escalations/{eid}/override", json={"note": "again"}).status_code == 409
@@ -152,6 +152,9 @@ def test_photo_upload_flags_then_confirm(client, sup, parts):
     assert s["lines"][2]["flag"] and "T(n)" in s["lines"][2]["text"]
     assert "formalise" not in parts.names()
     assert decisions(client, s["session_id"]) == ["read", "wait_for_student"]
+    # the reader is given the question's definitions and claim, for its misread flags (a π where the question has T)
+    read = next(c for c in parts.calls if c[0] == "read_images")
+    assert CONTEXT in read[2]["context"] and CLAIM in read[2]["context"]
     s = confirm(client, sup, s["session_id"])
     assert s["state"] == "done" and s["lines"][2]["text"] == LINES[2] and s["lines"][2]["flag"] is None
 
@@ -258,7 +261,7 @@ def test_golden_fallback_when_formalise_fails(parts):
     assert ("formalise", "error") in ds and ("golden", "fallback") in ds
 
 
-def test_golden_lookup_reads_fixture_files(parts, tmp_path):
+def test_golden_lookup_reads_fixture_files(parts, fixtures_dir):
     from margin import config
     from margin.supervisor import golden_lookup
 

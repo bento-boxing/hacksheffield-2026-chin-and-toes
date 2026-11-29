@@ -1,0 +1,63 @@
+/* "Pattern spotted" card (memory agent). Calm: info tones, an icon and a heading, not just colour. */
+
+.pattern-card {
+  border-left: 4px solid var(--color-info);
+  background: var(--color-info-soft);
+}
+.pattern-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+  color: var(--color-info);
+}
+.pattern-icon {
+  font-size: var(--text-xl);
+  line-height: 1;
+}
+.pattern-item + .pattern-item {
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--status-unreadable-border);
+}
+.pattern-message {
+  font-size: var(--text-md);
+}
+.pattern-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+}
+.pattern-label {
+  font-weight: var(--weight-medium);
+}
+.pattern-count::before {
+  content: '·';
+  margin-right: var(--space-3);
+}
+.pattern-practice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--status-unreadable-border);
+}
+.pattern-practice-title {
+  font-size: var(--text-md);
+}
+.pattern-questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-math);
+  font-size: var(--text-math);
+}
+.pattern-hints {
+  margin-top: var(--space-1);
+}
+.pattern-error {
+  margin: 0;
+}

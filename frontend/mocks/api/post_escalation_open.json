@@ -1,6 +1,6 @@
 {
-  "id": "e-65bf1f4a",
-  "session_id": "s-2fe28a8e",
+  "id": "e-8c7efd30",
+  "session_id": "s-1cae7658",
   "step": 5,
   "trigger": "hints_exhausted",
   "status": "opened",
@@ -13,6 +13,7 @@
   "mailto": null,
   "eml": null,
   "ta_note": null,
-  "created_at": "2026-11-28T23:16:05Z",
-  "updated_at": "2026-11-28T23:16:05Z"
+  "ta_hint": null,
+  "created_at": "2026-11-29T04:18:28Z",
+  "updated_at": "2026-11-29T04:18:28Z"
 }

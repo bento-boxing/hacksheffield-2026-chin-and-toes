@@ -11,8 +11,9 @@ Everything runs **offline on one ordinary laptop** (no GPU, no cloud APIs). Cour
 Demo story: a first-year proof by induction (see "Demo proof" below). Lean verifies most lines and flags one
 line as "missing case: only valid when n ≥ 3", with the counterexample n = 2.
 
-## Current state (Saturday 28 Nov, late evening): backend built, frontend to do
-The backend half of the plan below is built, tested and reviewed, on branch `backend-dev` (not yet on `main`).
+## Current state (Sunday 29 Nov, 4am): backend built and rehearsed, frontend to do
+The backend half of the plan below is built, tested and reviewed, on branch `backend-dev` (`main` has an earlier
+copy; the API and the mocks have the same shape on both).
 The frontend is still the placeholder page. Update this section as things land.
 
 What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract: `docs/api.md`):
@@ -21,13 +22,14 @@ What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract
   the proof establishes (`reaches_claim`, `proved_under`).
 - `backend/margin/lean_agent.py`: confirmed lines → Lean statements with `qwen3:8b`, a compile check, up to two
   repairs. `MARGIN_GOLDEN=1` uses a stored formalisation for a known proof (`backend/fixtures/proofs/`).
-- `backend/margin/vision.py`: photos → numbered lines with `qwen3-vl:2b`, flags, fallback to typed input.
+- `backend/margin/vision.py`: photos → numbered lines with `glm-ocr` (the default since 29 Nov; `qwen3-vl:2b` and
+  `qwen3.5:4b` also supported), flags for likely misreads, fallback to typed input.
 - `backend/margin/tutor.py`: three hints per problem line, a code critic that rejects anything giving the fix
   away, deterministic template hints (the default), mistake types, practice questions.
 - `backend/margin/escalation.py`: escalation rules, the email to the TA (template), mailto/.eml hand-over,
   TA override.
 - `backend/margin/supervisor.py` + `backend/main.py`: sessions, the plan/act/observe loop with a budget, human
-  checkpoints enforced in code, run log, memory, server-sent progress events. 17 endpoints.
+  checkpoints enforced in code, run log, memory, server-sent progress events. 18 endpoints.
 - `frontend/mocks/api/`: one mock per API response, **generated from the real backend** by
   `backend/tools/make_mocks.py`. The frontend builds from these and `docs/api.md`.
 - `frontend/`: still only the placeholder page. **Frontend work starts from `frontend/CLAUDE.md`**: the
@@ -39,12 +41,15 @@ proof holds for n ≥ 3 only.
 
 Measured on the demo laptop (CPU only), so plan around these:
 - **Check:** about 17-21 s for the demo proof (two Lean runs) once Lean is warm; the server warms Lean at
-  start (25 s cold). Under load it can take over a minute.
-- **Formalise, live:** 2.5 to 3 minutes for 8 lines with `qwen3:8b`, plus up to two repairs. A fully live run
-  of a short proof took 139 s end to end. With the stored formalisation it is instant.
-- **Handwriting:** `qwen3-vl:2b` takes about 45 s per page and gets about a third of lines exactly right on
-  full proofs; some misreads change the maths without a flag. Short, neat proofs read at 94-97%. **Plan the demo
-  around typed or pre-confirmed lines**; the confirm step is essential.
+  start (25 s cold). 49 s while the model was translating another proof. The short stored proofs take 4-33 s.
+- **Formalise, live:** 2.5 to 3 minutes for 8 lines with `qwen3:8b`, plus up to two repairs. The 6-line live
+  demo proof needs one model call of about 50 s; confirm to result took 127 s with stored proofs being checked
+  alongside. With the stored formalisation it is instant.
+- **Handwriting:** `glm-ocr` reads about 63% of lines exactly on full proofs from the test set (89% of
+  characters), 25-60 s per page, and never "corrected" a student's mistake; its errors are character misreads
+  (T read as π, O as 0, LHS as 2HS), most of which are now flagged on the confirm screen. Short, neat inductions
+  read with 0-2 lines to fix. Only tested on clean digital-ink exports, not phone photos. The confirm step is
+  essential; the main demo proofs use typed lines.
 - **Hints:** template hints are instant and better than the model's for the demo line. The model path takes
   12-40 s per attempt and is often rejected by the critic for working the answer out for the student.
 - **RAM:** both models loaded together take about 8 GB; one Lean run maps about 4 GB.
@@ -56,9 +61,29 @@ cd backend && MARGIN_GOLDEN=1 .venv/bin/uvicorn main:app --port 8000
 cd frontend && VITE_USE_MOCKS=false pnpm dev
 cd backend && .venv/bin/python -m pytest -q -m "not model and not lean"    # fast tests
 ```
-`MARGIN_GOLDEN=1` is the demo-safe setting: the demo proof then needs no model call. Hints are template
+`MARGIN_GOLDEN=1` is the demo-safe setting: the stored demo proofs then need no model call. Hints are template
 hints by default (decided 28 Nov: they are instant and better than the 8B model's); `MARGIN_HINTS=model` asks the
 model first, with the critic checking its output.
+
+### Demo plan (decided 29 Nov)
+One proof is fully live, the rest are stored (their Lean statements are in `backend/fixtures/proofs/`; Lean still
+checks them live). Two sessions run at once (`MARGIN_MAX_RUNS`), so the order is:
+1. Photograph the handwritten live proof (`backend/fixtures/transcriptions/demo_live_odd_sum.json`: the sum of
+   the first n odd numbers is n²), fix any misread on the confirm screen, press Check. The model takes 1 to 2
+   minutes. **Write it exactly as in that file**: the model was rehearsed on that wording (6 runs, identical).
+2. Meanwhile, show the stored proofs, typed exactly as in their files: `demo_q1iii_tidy` (line 5 only holds for
+   n ≥ 3; hints, still stuck, email to the TA, TA override), `demo_q1iii_fixed` (the corrected proof, all
+   verified), and if there is time `demo_consecutive_slip` / `demo_consecutive_fixed` (a dropped term: line 3
+   false at n = 0) and `x_squared` / `demo_x_squared_fixed` (dividing by x needs x ≠ 0).
+3. Go back to the live proof: every line verified.
+
+A stored proof only matches if its lines are typed exactly as stored (spaces aside). Anything else goes to the
+model and waits behind the live proof. Nothing else may call the model while the live proof runs: keep template
+hints. Proofs by cases are not supported: avoid them.
+
+`cd backend && .venv/bin/python tools/rehearse_demo.py` runs this whole plan against a running server (typed
+lines, no photo) and compares every result with what is expected; `tools/reset_demo.py` clears the data after.
+Last run, 29 Nov 04:00: all as expected, lowest available memory 3.5 GB.
 
 ## What we're judged on (keep these in mind when choosing what to build)
 - **Main track, theme "Off The Grid":** local-first, private, works with Wi-Fi off. Demo it with Wi-Fi off.

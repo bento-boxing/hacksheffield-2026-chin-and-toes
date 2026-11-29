@@ -46,6 +46,10 @@ from .store import EscalationRecord, Session
 
 MAX_ACTIONS = int(os.environ.get("MARGIN_MAX_ACTIONS", "12"))
 MAX_SECONDS = float(os.environ.get("MARGIN_RUN_SECONDS", "600"))
+# How many supervisor runs go at once. The scarce things are guarded machine-wide (one model call at a time, two Lean
+# processes: margin.locks), so a stored proof's Lean check can go ahead while a live session waits on a long
+# formalise. A run beyond this many waits its turn ("Another proof is being checked: yours is next.").
+MAX_RUNS = config.MAX_RUNS
 HEARTBEAT_SECONDS = 3.0
 MAX_TURNS = 30  # hard stop for the loop itself, independent of the budget
 # Time kept back from a formalise call so a golden fallback and the check still fit in the budget. A real check
@@ -242,7 +246,7 @@ def golden_lookup(lines: list[Line]) -> ProofSpec | None:
 class Agents:
     """Every call into parts 1 to 5 goes through one of these. Swap any of them in tests."""
 
-    read_images: Callable  # vision.read_images(images) -> Transcription
+    read_images: Callable  # vision.read_images(images, *, context) -> Transcription
     formalise: Callable  # lean_agent.formalise(lines, context, claim, *, only_steps, previous) -> ProofSpec
     validate_spec: Callable  # checker.validate_spec(spec) -> {step: reason}
     check_proof: Callable  # checker.check_proof(spec) -> CheckResult
@@ -514,14 +518,16 @@ def fallback_override(result: CheckResult, n: int, note: str, reason_for: Callab
 
 class Supervisor:
     def __init__(self, agents: Agents, *, max_actions: int = MAX_ACTIONS, max_seconds: float = MAX_SECONDS,
-                 heartbeat: float = HEARTBEAT_SECONDS, agent_timeout: float = 300.0):
+                 heartbeat: float = HEARTBEAT_SECONDS, agent_timeout: float = 300.0, max_runs: int = MAX_RUNS):
         self.agents = agents
+        self.max_runs = max(1, int(max_runs))
         self.max_actions = max_actions
         self.max_seconds = max_seconds
         self.heartbeat = heartbeat
         self.agent_timeout = agent_timeout  # cap for student-triggered agent calls (hints, drafts)
         self.events = runlog.EventBus()
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="supervisor")  # one run at a time
+        # up to max_runs sessions at once; still one run per session at a time (start_run)
+        self._executor = ThreadPoolExecutor(max_workers=self.max_runs, thread_name_prefix="supervisor")
         self._active: dict[str, Future] = {}
         self._active_lock = threading.Lock()
         self._acting: dict[str, int] = {}  # sid -> student/TA agent calls in progress (a model hint can take minutes)
@@ -607,7 +613,7 @@ class Supervisor:
             if s.state in store.RUNNING_STATES:
                 self.events.new_run(s.id)
                 self.events.emit(s.id, s.state, "supervisor", "decision", "Picking up where we stopped...")
-                self.start_run(s.id)
+                self._start_or_queue(s.id, s.state)
                 resumed.append(s.id)
         return resumed
 
@@ -787,7 +793,8 @@ class Supervisor:
                         message="the model server is not reachable: the student types the lines")
         images = store.load_images(s.id, s.image_count)
         r = self.call(s.id, "vision", "read_images", self.agents.read_images, images, timeout=remaining,
-                      state=s.state, progress=PROGRESS["read"], expect=Transcription)
+                      state=s.state, progress=PROGRESS["read"], expect=Transcription,
+                      context=" ".join(x for x in (s.context, s.claim) if x))
         tr: Transcription = r.value
         if not tr.lines:
             raise AgentFailed("invalid", ValueError("no lines"), r.seconds, r.stats)
@@ -1006,7 +1013,7 @@ class Supervisor:
                 offered.append((st.step, trig))
 
         too_many = len(offered) > MAX_LINE_OFFERS
-        lines_text = _lines_phrase([n for n, _ in offered])
+        lines_text = _lines_phrase([n for n, _ in offered]) if too_many else ""
 
         def apply(x: Session) -> None:
             if too_many:
@@ -1033,6 +1040,8 @@ class Supervisor:
 
     @staticmethod
     def _open_escalation_for(s: Session, n: int) -> EscalationRecord | None:
+        """The line's escalation in this check that blocks a new one: offered, opened, sent, or denied (the TA has
+        answered and the verdict stands). A resolved one does not block: the line is accepted."""
         return next((e for e in s.escalations if e.step == n and e.run == s.run
                      and e.status not in ("resolved", "stale")), None)
 
@@ -1068,7 +1077,7 @@ class Supervisor:
             store.save(s)
             self.events.new_run(sid)
             self.events.emit(sid, "reading", "supervisor", "decision", "Photo received.")
-            self.start_run(sid)
+            self._start_or_queue(sid, "reading")
             return s
         texts = list(lines or [])
         if not texts or not any(t.strip() for t in texts):
@@ -1118,7 +1127,7 @@ class Supervisor:
                 for e in x.escalations:
                     if e.status == "sent":
                         e.status, e.updated_at = "stale", store.now_iso()
-                    if e.status in ("stale", "resolved"):
+                    if e.status in ("stale", *store.DECIDED):
                         kept.append(e)
                 x.escalations = kept
 
@@ -1126,16 +1135,18 @@ class Supervisor:
             self._log(sid, run=s.run, by="student", observed=f"{len(new_lines)} lines submitted at the confirm step",
                       decision="confirm", why="the student confirmed the lines: the check may start",
                       message=f"{sum(1 for ln in new_lines if ln.unreadable)} marked unreadable")
-            if self._busy():
-                self.events.emit(sid, s.state, "supervisor", "decision",
-                                 "Another proof is being checked: yours is next.")
-            self.start_run(sid)
+            self._start_or_queue(sid, s.state)
             return s
 
-    def _busy(self) -> bool:
-        """Is another run going? (Runs happen one at a time, so a new one would wait.)"""
+    def _busy(self, sid: str | None = None) -> bool:
+        """Would a new run have to wait? True when max_runs runs of other sessions are going or queued."""
         with self._active_lock:
-            return any(not f.done() for f in self._active.values())
+            return sum(1 for k, f in self._active.items() if k != sid and not f.done()) >= self.max_runs
+
+    def _start_or_queue(self, sid: str, state: str) -> None:
+        if self._busy(sid):
+            self.events.emit(sid, state, "supervisor", "decision", "Another proof is being checked: yours is next.")
+        self.start_run(sid)
 
     def check_sync(self, lines: list[str], context: str = "", claim: str = "", student_id: str = "local",
                    title: str = "") -> Session:
@@ -1282,7 +1293,7 @@ class Supervisor:
                 s = store.mutate(sid, apply)
                 msg = f"offer {s.escalations[-1].id} created ({trig})"
             elif trig:
-                if disputed and message and not existing.student_message:
+                if disputed and message and not existing.student_message and existing.status in ("offered", "opened"):
                     def add_msg(x: Session) -> None:
                         x.escalation(existing.id).student_message = message
                     s = store.mutate(sid, add_msg)
@@ -1368,7 +1379,7 @@ class Supervisor:
             e = self._require_escalation(s, eid)
             if e.status == "offered" or e.draft is None:
                 raise ApiError(409, "Please open and read the email before sending it.")
-            if e.status in ("sent", "resolved", "stale"):
+            if e.status in ("sent", "stale", *store.DECIDED):
                 return e
             address = ((to if to is not None else e.to) or config.TA_EMAIL).strip()
             entry = dict(by="student", decision="send", agent="escalation", action="handoff(draft)",
@@ -1419,7 +1430,7 @@ class Supervisor:
         items = []
         for s in store.all_sessions():
             for e in s.escalations:
-                if e.status not in ("sent", "resolved", "stale"):
+                if e.status not in ("sent", "stale", *store.DECIDED):
                     continue
                 st = s.step(e.step) if e.run == s.run else None
                 items.append({"id": e.id, "session_id": s.id, "student_id": s.student_id, "title": s.title,
@@ -1431,7 +1442,7 @@ class Supervisor:
 
     def ta_detail(self, eid: str) -> dict:
         s, e = self._find_escalation(eid)
-        if e.status not in ("sent", "resolved", "stale"):
+        if e.status not in ("sent", "stale", *store.DECIDED):
             raise ApiError(404, "There is no such escalation.")  # the TA never sees what the student has not sent
         if e.run != s.run or s.result is None or s.step(e.step) is None:
             raise ApiError(409, "The student has changed this proof since sending this question.")
@@ -1443,53 +1454,108 @@ class Supervisor:
         return {"escalation": e.public(), "session_id": s.id, "title": s.title, "context": s.context,
                 "claim": s.claim, "steps": s.public_result()["steps"], "view": view.model_dump()}
 
-    def override(self, eid: str, note: str) -> dict:
-        """TA checkpoint: a note is required, and only a sent escalation of the current run can be resolved."""
+    @staticmethod
+    def _require_decidable(s: Session, e: EscalationRecord) -> None:
+        """The 409s shared by override and deny: only a sent escalation, on the proof as it was checked, can be
+        decided, and only once."""
+        if e.status in store.DECIDED:
+            raise ApiError(409, "This escalation has already been answered.")
+        if e.status == "stale":
+            raise ApiError(409, "The student has changed this proof since sending this question.")
+        if e.status != "sent":
+            raise ApiError(409, "The student has not sent this escalation yet.")
+        if e.run != s.run or s.state != "done" or s.result is None or s.step(e.step) is None:
+            raise ApiError(409, MSG["rechecking"])
+
+    def override(self, eid: str, note: str | None = None) -> dict:
+        """The TA accepts the line. Only a sent escalation of the current run can be resolved; the note is optional
+        (none: the line's reason is "Accepted by your TA.")."""
         note = (note or "").strip()
-        if not note:
-            raise ApiError(400, "Please write a note for the student explaining the decision.")
         s, _ = self._find_escalation(eid)
         with store.lock(f"actions:{s.id}"):
             s = self.load(s.id)
             e = s.escalation(eid)
-            if e.status == "resolved":
-                raise ApiError(409, "This escalation is already resolved.")
-            if e.status == "stale":
-                raise ApiError(409, "The student has changed this proof since sending this question.")
-            if e.status != "sent":
-                raise ApiError(409, "The student has not sent this escalation yet.")
-            if e.run != s.run or s.state != "done" or s.result is None or s.step(e.step) is None:
-                raise ApiError(409, MSG["rechecking"])
+            self._require_decidable(s, e)
             run = s.run
             entry = dict(by="ta", decision="override", agent="escalation", action=f"apply_override(step {e.step})",
-                         observed=f"escalation {eid} sent, TA note given",
-                         why=f"the TA accepted line {e.step} with a note")
+                         observed=f"escalation {eid} sent, TA note {'given' if note else 'not given'}",
+                         why=f"the TA accepted line {e.step}" + (" with a note" if note else ""))
             before = s.result
+            # escalation.apply_override requires a note; without one, accept with a placeholder and set the reason
+            # to exactly "Accepted by your TA." below
+            call_note = note or "This step is fine."
             try:
-                r = self.call(s.id, "escalation", "apply_override", self.agents.apply_override, before, e.step, note,
-                              timeout=self.agent_timeout, state=s.state, expect=CheckResult)
+                r = self.call(s.id, "escalation", "apply_override", self.agents.apply_override, before, e.step,
+                              call_note, timeout=self.agent_timeout, state=s.state, expect=CheckResult)
                 new = r.value
                 if [x.step for x in new.steps] != [x.step for x in before.steps]:
                     raise AgentFailed("invalid", ValueError("override changed the steps"), r.seconds, r.stats)
                 entry.update(source="code", seconds=r.seconds, message="")
             except AgentFailed as f:
-                new = fallback_override(before, e.step, note, self.agents.reason_for)
+                new = fallback_override(before, e.step, call_note, self.agents.reason_for)
                 entry.update(source="fallback", outcome="fallback", message=f"apply_override {f.summary()}; ",
                              raw=f.raw())
+            if not note:
+                for st in new.steps:
+                    if st.step == e.step:
+                        st.reason = "Accepted by your TA."
             freed = [x.step for x in before.steps if e.step in x.depends_on]
+            dropped: list[int] = []
 
             def apply(x: Session) -> None:
                 self._same_run(x, run)
                 x.result = new
                 x.ladders.pop(e.step, None)
                 y = x.escalation(eid)
-                y.status, y.ta_note, y.updated_at = "resolved", note, store.now_iso()
+                y.status, y.ta_note, y.ta_hint, y.updated_at = "resolved", note or None, None, store.now_iso()
+                # offers not sent yet on lines the override fixed (a problem before, plainly verified now) go, as a
+                # re-check would drop them; a dispute on a line that was fine all along stays
+                was_fine = {st.step for st in before.steps if st.status == "verified" and not st.depends_on}
+                fine = {st.step for st in new.steps if st.status == "verified" and not st.depends_on} - was_fine
+                kept = []
+                for other in x.escalations:
+                    if other.id != eid and other.status in ("offered", "opened") and other.step in fine:
+                        dropped.append(other.step)
+                        continue
+                    kept.append(other)
+                x.escalations = kept
 
             s = store.mutate(s.id, apply)
             entry["message"] += (f"line {e.step} accepted; lines {freed} no longer depend on it; "
-                                 f"proved_under now {new.proved_under}")
+                                 f"proved_under now {new.proved_under}"
+                                 + (f"; unsent offers on lines {sorted(set(dropped))} dropped" if dropped else ""))
             self._log(s.id, **entry)
             self.events.emit(s.id, s.state, "escalation", "end", f"Your TA accepted line {e.step}.")
+            return self.ta_detail(eid)
+
+    def deny(self, eid: str, note: str | None, hint: str | None = None) -> dict:
+        """The TA keeps margin's verdict, with a reason (required) and an optional hint. The line is untouched:
+        status, reason, counterexample, passes_with, depends_on and the hints revealed so far. No agent, no Lean."""
+        note = (note or "").strip()
+        if not note:
+            raise ApiError(400, "Please write a note for the student explaining why the verdict stands.")
+        hint = (hint or "").strip() or None
+        s, _ = self._find_escalation(eid)
+        with store.lock(f"actions:{s.id}"):
+            s = self.load(s.id)
+            e = s.escalation(eid)
+            self._require_decidable(s, e)
+            run = s.run
+
+            def apply(x: Session) -> None:
+                self._same_run(x, run)
+                y = x.escalation(eid)
+                if y.status != "sent":
+                    raise ApiError(409, "This escalation has already been answered.")
+                y.status, y.ta_note, y.ta_hint, y.updated_at = "denied", note, hint, store.now_iso()
+
+            s = store.mutate(s.id, apply)
+            self._log(s.id, by="ta", decision="deny", agent=None, source="code",
+                      observed=f"escalation {eid} sent, TA note given" + (", with a hint" if hint else ""),
+                      why=f"the TA kept margin's verdict on line {e.step}",
+                      message=f"line {e.step} unchanged; the TA's note" + (" and hint" if hint else "")
+                              + " shown to the student")
+            self.events.emit(s.id, s.state, "escalation", "end", f"Your TA answered your question on line {e.step}.")
             return self.ta_detail(eid)
 
     # ------------------------------------------------------------ memory and log views
@@ -1503,6 +1569,8 @@ class Supervisor:
 
 
 def _lines_phrase(ns: list[int]) -> str:
+    if not ns:
+        return ""
     if len(ns) == 1:
         return f"line {ns[0]}"
     return "lines " + ", ".join(str(n) for n in ns[:-1]) + f" and {ns[-1]}"

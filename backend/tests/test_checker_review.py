@@ -598,3 +598,79 @@ def test_fixed_demo_fixture_matches_its_transcription():
     assert "(hn : 2 ≤ n)" in fx["spec"]["binders"]
     ih = fx["spec"]["steps"][2]
     assert ih["kind"] == "assumption" and ih["lean"].startswith("3 ≤ n ∧ ∀ k : ℕ, 2 ≤ k → k ≤ n →")
+
+
+# ---------------------------------------------------------------- demo fixtures: wording
+
+
+def _definition_trace_run(src, timeout=0):
+    """Fake Lean where every claim is closed by the definition-only attempt."""
+    msgs = []
+    for start, pl, concl, proof in blocks(src):
+        if proof.startswith('fail "MARGIN:probe"'):
+            msgs.append(LeanMessage("error", pl, 0, "MARGIN:probe\n⊢ False"))
+        elif concl == "False":
+            msgs.append(LeanMessage("error", pl, 0, "failed"))
+        else:
+            msgs.append(LeanMessage("information", pl, 0, "MARGIN:definition"))
+    return LeanRun(exit_code=1, messages=msgs)
+
+
+def test_definition_wording_needs_a_fact_in_the_binders(monkeypatch):
+    monkeypatch.setattr(checker, "run_lean", _definition_trace_run)
+    plain = checker.check_proof(ProofSpec(binders="(n m : ℕ)", steps=[S(1, "claim", "0 * 1 = 0")]))
+    assert plain.steps[0].reason != "Uses the definition, and its conditions hold."
+    with_fact = checker.check_proof(ProofSpec(binders="(T : ℕ → ℕ) (hT1 : T 1 = 1)", steps=[S(1, "claim", "T 1 = 1")]))
+    assert with_fact.steps[0].reason == "Uses the definition, and its conditions hold."
+
+
+def test_definition_attempt_only_applies_hypotheses():
+    """`apply_assumption` alone also tries rfl and trivial, which would label plain arithmetic a definition."""
+    assert "apply_assumption only [*]" in checker.MACROS
+
+
+@pytest.mark.lean
+@lean
+def test_plain_arithmetic_base_case_reads_arithmetic():
+    fx = json.loads((PROOFS / "demo_consecutive_fixed.json").read_text())
+    r = run(ProofSpec(**fx["spec"]))
+    assert r.steps[0].reason == "Arithmetic."
+    assert r.steps[0].status == "verified"
+
+
+# ---------------------------------------------------------------- demo fixtures match their transcriptions
+
+DEMO_FIXTURES = sorted(p.stem for p in PROOFS.glob("demo_*.json"))
+
+
+@pytest.mark.parametrize("fid", DEMO_FIXTURES)
+def test_demo_fixture_matches_its_transcription(fid):
+    fx = json.loads((PROOFS / f"{fid}.json").read_text())
+    tr = json.loads((PROOFS.parent / "transcriptions" / f"{fid}.json").read_text())
+    assert fx["lines"] == tr["lines"]
+    ignore = {"acceptable_until_log_support"}  # demo_q1iii_tidy: a note for before log support landed
+    assert fx["expected"] == [{k: v for k, v in e.items() if k not in ignore} for e in tr["expected"]]
+    assert fx["expected_summary"] == tr["expected_summary"]
+
+
+def test_every_demo_transcription_with_a_fixture_is_covered():
+    assert {"demo_q1iii_tidy", "demo_q1iii_fixed", "demo_consecutive_slip", "demo_consecutive_fixed",
+            "demo_x_squared_fixed"} <= set(DEMO_FIXTURES)
+    assert "demo_live_odd_sum" not in DEMO_FIXTURES  # must stay out of the golden store
+
+
+@pytest.mark.lean
+@lean
+def test_consecutive_slip_on_lean():
+    """'Does not reach the claim' holds only because the cascade cannot connect n(n+1) to (n+1)(n+2) without
+    line 3: a cascade change that flips it should fail here."""
+    fx = json.loads((PROOFS / "demo_consecutive_slip.json").read_text())
+    r = run(ProofSpec(**fx["spec"]))
+    s = {x.step: x for x in r.steps}
+    assert s[3].status == "false" and s[3].counterexample.startswith("n = 0:")
+    assert s[3].reason == "This does not hold: n = 0: left side is 2, right side is 0."
+    assert "in place of =" in (s[3].detail.lean_message or "")  # the relation stays visible to the TA
+    assert s[4].status == "verified" and s[4].depends_on == []
+    assert s[5].status == "verified" and s[5].depends_on == []
+    assert s[6].status == "verified" and s[6].depends_on == [3]
+    assert r.reaches_claim is False

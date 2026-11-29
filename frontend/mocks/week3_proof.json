@@ -96,5 +96,5 @@
     "n >= 3"
   ],
   "goal_readback": "T(n+1) ≤ 2 log₂(n+1)",
-  "session_id": "s-5bb2d507"
+  "session_id": "s-9549dff7"
 }

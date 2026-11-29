@@ -193,7 +193,7 @@ def test_1_invalid_draft_view_and_override_use_fallbacks(client, sup):
     Transcription.model_construct(lines=[], source="model"),
 ])
 def test_10_malformed_vision_output_lets_the_student_type(client, sup, bad):
-    sup.agents.read_images = lambda images: bad
+    sup.agents.read_images = lambda images, **kw: bad
     sid = client.post("/sessions", files=[("images", ("p.png", png(), "image/png"))]).json()["session_id"]
     sup.wait(sid, 10)
     s = client.get(f"/sessions/{sid}").json()
@@ -203,7 +203,7 @@ def test_10_malformed_vision_output_lets_the_student_type(client, sup, bad):
 
 
 def test_10_vision_dict_lines_are_validated(client, sup):
-    sup.agents.read_images = lambda images: Transcription.model_construct(lines=[{"n": 7, "text": "x"}],
+    sup.agents.read_images = lambda images, **kw: Transcription.model_construct(lines=[{"n": 7, "text": "x"}],
                                                                           source="model")
     sid = client.post("/sessions", files=[("images", ("p.png", png(), "image/png"))]).json()["session_id"]
     sup.wait(sid, 10)
@@ -438,7 +438,7 @@ def test_6_eml_is_served_exactly_as_part_5_wrote_it(real5):
 
 def test_7_wall_clock_starts_when_the_run_starts(parts):
     parts.hang["formalise"] = 1.5
-    sup = make_supervisor(parts, max_seconds=3.0)
+    sup = make_supervisor(parts, max_seconds=3.0, max_runs=1)  # one worker: the second session really queues
     c = make_client(sup)
     a, b = typed(c), typed(c)
     c.post(f"/sessions/{a}/lines", json=CONFIRM)

@@ -1,0 +1,112 @@
+{
+  "id": "demo_consecutive_fixed",
+  "context": "",
+  "claim": "n(n+1) is even for every natural number n",
+  "lines": [
+    "Base case: 0·1 = 0 = 2·0, which is even.",
+    "Assume n(n+1) = 2m for some m.",
+    "Then (n+1)(n+2) = n(n+1) + 2(n+1)",
+    "= 2m + 2(n+1)",
+    "= 2(m + n + 1).",
+    "So (n+1)(n+2) is even."
+  ],
+  "spec": {
+    "title": "n(n+1) is even, corrected",
+    "binders": "(n m : ℕ)",
+    "py_setup": "",
+    "variables": [
+      {
+        "name": "n",
+        "type": "nat"
+      },
+      {
+        "name": "m",
+        "type": "nat"
+      }
+    ],
+    "goal": "2 ∣ (n + 1) * (n + 2)",
+    "goal_readback": "(n+1)(n+2) is even",
+    "steps": [
+      {
+        "step": 1,
+        "student_line": "Base case: 0·1 = 0 = 2·0, which is even.",
+        "readback": "0·1 = 0 and 0 = 2·0",
+        "kind": "claim",
+        "lean": "0 * 1 = 0 ∧ 0 = 2 * 0",
+        "py": null
+      },
+      {
+        "step": 2,
+        "student_line": "Assume n(n+1) = 2m for some m.",
+        "readback": "n(n+1) = 2m",
+        "kind": "assumption",
+        "lean": "n * (n + 1) = 2 * m",
+        "py": null
+      },
+      {
+        "step": 3,
+        "student_line": "Then (n+1)(n+2) = n(n+1) + 2(n+1)",
+        "readback": "(n+1)(n+2) = n(n+1) + 2(n+1)",
+        "kind": "claim",
+        "lean": "(n + 1) * (n + 2) = n * (n + 1) + 2 * (n + 1)",
+        "py": null
+      },
+      {
+        "step": 4,
+        "student_line": "= 2m + 2(n+1)",
+        "readback": "n(n+1) + 2(n+1) = 2m + 2(n+1)",
+        "kind": "claim",
+        "lean": "n * (n + 1) + 2 * (n + 1) = 2 * m + 2 * (n + 1)",
+        "py": null
+      },
+      {
+        "step": 5,
+        "student_line": "= 2(m + n + 1).",
+        "readback": "2m + 2(n+1) = 2(m + n + 1)",
+        "kind": "claim",
+        "lean": "2 * m + 2 * (n + 1) = 2 * (m + n + 1)",
+        "py": null
+      },
+      {
+        "step": 6,
+        "student_line": "So (n+1)(n+2) is even.",
+        "readback": "(n+1)(n+2) is even",
+        "kind": "claim",
+        "lean": "2 ∣ (n + 1) * (n + 2)",
+        "py": null
+      }
+    ],
+    "source": "golden",
+    "attempts": 0
+  },
+  "expected": [
+    {
+      "step": 1,
+      "status": "verified"
+    },
+    {
+      "step": 2,
+      "status": "assumption"
+    },
+    {
+      "step": 3,
+      "status": "verified"
+    },
+    {
+      "step": 4,
+      "status": "verified"
+    },
+    {
+      "step": 5,
+      "status": "verified"
+    },
+    {
+      "step": 6,
+      "status": "verified"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  }
+}
