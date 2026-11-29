@@ -15,8 +15,12 @@ and so do the mock files, which are real backend output.
   single call: replace it (types to paste are below).
 - You need no backend, no Lean and no models. Everything can be built against the mocks on Windows:
   `cd frontend && pnpm install && pnpm dev` (`VITE_USE_MOCKS=true` is the default, in `frontend/.env`).
-- The contract is stable. Three backend experiments are still running (a better handwriting reader, a better
-  formaliser, a prover for hard lines); none of them changes a request or a response.
+- The contract is stable. The backend experiments are finished; none of them changed a request or a response.
+  The mocks were regenerated on 29 Nov: ids and timings changed, no field did.
+- Two sessions can run at once: in the demo a live proof is translated in the background (1 to 2 minutes) while
+  other proofs are checked. So the UI must let the presenter leave a running session, start or open another, and
+  come back (a session list, or at least the session id in the URL). A third session waits; its
+  `progress.message` says so.
 
 ## The flow: screen → call → mock
 
