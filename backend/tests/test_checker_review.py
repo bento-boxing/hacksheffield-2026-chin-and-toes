@@ -668,7 +668,10 @@ def test_consecutive_slip_on_lean():
     r = run(ProofSpec(**fx["spec"]))
     s = {x.step: x for x in r.steps}
     assert s[3].status == "false" and s[3].counterexample.startswith("n = 0:")
-    assert s[3].reason == "This does not hold: n = 0: left side is 2, right side is 0."
+    assert s[3].counterexample == "n = 0: left side is 2, right side is 0"
+    # the reason names the two expressions and the constant gap (the term the student dropped is worth 2)
+    assert s[3].reason == ("This does not hold: at n = 0, (n+1)(n+2) is 2 but n(n+1) + 2n is 0. For every n we "
+                           "tried, (n+1)(n+2) is exactly 2 more than n(n+1) + 2n.")
     assert "in place of =" in (s[3].detail.lean_message or "")  # the relation stays visible to the TA
     assert s[4].status == "verified" and s[4].depends_on == []
     assert s[5].status == "verified" and s[5].depends_on == []

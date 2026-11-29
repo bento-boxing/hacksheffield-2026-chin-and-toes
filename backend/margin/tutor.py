@@ -18,7 +18,8 @@ The critic's rules (each problem it reports starts with the rule's name):
              ("replace the hypothesis", "add a base case", "change it", "rewrite line 2"); "you should / must /
              need to / you'll want to"; "X should be / should equal / needs to cover" (not inside a what/which/
              how question); "the correct/right X is"; "use ... instead"; "the fix"; "the missing reason is";
-             "first ... then" recipes; "X, not Y" corrections; treating a case "separately"
+             "first ... then" recipes; "X, not Y" corrections; treating a case "separately"; naming the term
+             that was lost or added ("you dropped the + 1", "the 1 went missing", "an extra 2k")
   fix_type   rules that depend on the kind of mistake: for a hypothesis used outside its range, no mention of
              base cases or where the induction starts; for dividing by something that could be 0, no
              "separately", "rule out", "only after", "exclude" or "the zero case"
@@ -29,7 +30,13 @@ The critic's rules (each problem it reports starts with the rule's name):
   two_values two values for the same variable joined by "or"/"either" (the corrected conclusion "x = 0 or
              x = 1"), unless the proof itself says it
   lean       Lean syntax, tactic names, identifiers with "_" or dotted names, hypothesis names, the word Lean
-  evidence   with a counterexample: the last hint shows it (the assignment and both values); hint 1 does not
+  evidence   with a counterexample: the last hint shows it (the assignment and both values); hint 1 does not;
+             hints 1 and 2 do not give the size of a difference ("exactly 1 more"), which is evidence too
+
+For a false line the checker's reason names the failing link and its two expressions ("at k = 1, T(k) + 2k + 1
+is 4 but k² + 2k is 3"), and how they differ when the numbers show a simple pattern ("exactly 1 more"); the
+template reads them back with `checker.parse_false_reason`, so everything a hint quotes is on the student's
+screen already.
 
 Before any rule runs, text is normalised: compatibility forms (full-width "＝３", maths italic letters) become
 plain characters, Cyrillic/Greek look-alike letters become Latin, invisible characters are removed.
@@ -51,6 +58,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config, llm
+from .checker import NamedFailure, parse_false_reason, pretty_expr, readback_links
+from .lean_agent import last_expression, starts_with_relation
 from .schemas import CheckResult, HintLadder, MistakeType, StepResult, StudentProfile
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -265,6 +274,25 @@ _FIX_PATTERNS: list[tuple[str, str, bool]] = [
      r"use|assume|restrict)\b", "tells the student what to write", False),
 ]
 _FIX_RE = [(re.compile(p, re.I), why, modal) for p, why, modal in _FIX_PATTERNS]
+
+# Naming the term that was lost or added ("you dropped the + 1", "the 1 went missing", "an extra 2k"): that is
+# the repair. Line numbers and assignments ("line 3", "k = 1") are blanked first so they do not count as terms.
+# Saying how the two sides differ ("exactly 1 more") is evidence, not a named term, and is not caught here.
+_LOSS = (r"(?:drop(?:ped|ping|s)?|lost|los(?:e|es|ing)|forg(?:o|e)t(?:ten|ting|s)?|(?:left|leav(?:e|es|ing))\s+"
+         r"(?:it\s+)?out|omit(?:ted|ting|s)?|missed|missing|disappear(?:ed|s|ing)?|vanish(?:ed|es|ing)?|gone)")
+_TERM = r"(?:[+\-−]\s*\d+(?:\.\d+)?[a-zA-Z²³]?|(?:(?<=\s)|^)\d+(?:\.\d+)?[a-zA-Z²³]?)(?![\w.)])"
+_ART = r"(?:(?:the|a|an|that|this|your|its)\s+)?(?:term\s+)?"
+_NAMED_TERM_RE = [re.compile(p, re.I) for p in (
+    rf"\b{_LOSS}\b\s+{_ART}{_TERM}",  # "you dropped the + 1", "forgot a 1"
+    rf"{_TERM}\s+(?:term\s+)?(?:(?:is|was|has|had|got|went|has\s+been|was\s+been)\s+)?{_LOSS}\b",  # "+1 went missing"
+    rf"\b(?:extra|additional|spurious|stray|unwanted|surplus)\s+(?:term\s+)?{_TERM}",  # "an extra 2k"
+    rf"{_TERM}\s+too\s+many\b",
+)]
+_LINE_REF_RE = re.compile(r"\blines?\s+\d+(?:\s*(?:,|and|to|or)\s*\d+)*|\b[a-zA-Z]\s*(?:=|≥|≤|>|<|≠)\s*-?\d+(?:\.\d+)?",
+                          re.I)
+# The size of the difference belongs in the last hint only.
+_DIFF_SIZE_RE = re.compile(r"\bexactly\b[^.?!]{0,25}?\b(?:more|less|bigger|smaller|larger|greater|fewer)\b"
+                           r"|\bdiffer(?:s|ence)?\s+(?:of|by)\s+(?:exactly\s+)?[-+−]?\d", re.I)
 # "make five k, not six k", "≥, not =": a correction, unless the proof data itself says it
 _NOT_Y_RE = re.compile(r"[^\s,.;:?!]+(?:\s+[^\s,.;:?!]+)?\s*,\s*not\s+(?!only\b|just\b|yet\b|necessarily\b|always\b"
                        r"|every\b|all\b|for\b|because\b|since\b|in\b|at\b|on\b)[^\s,.;:?!]+(?:\s+[^\s,.;:?!]+)?", re.I)
@@ -573,6 +601,13 @@ def critique(hints: list[str], step: StepResult, proof: CheckResult) -> list[str
             if found:
                 break
         if not found:
+            blanked = _LINE_REF_RE.sub(" ", unquoted)
+            for rx in _NAMED_TERM_RE:
+                m = rx.search(blanked)
+                if m:
+                    found = ("names the term that was lost or added", m.group(0))
+                    break
+        if not found:
             for m in _NOT_Y_RE.finditer(unquoted):
                 if not src.has_quote(m.group(0)) and not src.has_words(m.group(0)):
                     found = ("corrects something (\"X, not Y\")", m.group(0))
@@ -626,6 +661,10 @@ def critique(hints: list[str], step: StepResult, proof: CheckResult) -> list[str
                                 f"(the corrected conclusion)")
                 break
 
+    for i in (1, 2):
+        m = _DIFF_SIZE_RE.search(clean[i - 1])
+        if m:
+            problems.append(f"evidence: hint {i} gives the size of the difference (\"{m.group(0)}\") too early")
     if cx_atoms:
         keys1 = {a.key() for a in _maths(_mathify(clean[0]))[0]}
         keys3 = {a.key() for a in _maths(_mathify(clean[2]))[0]}
@@ -662,6 +701,11 @@ class _Ctx:
     cond: str | None  # passes_with, pretty: "n ≥ 3"
     repeat: bool
     concrete: bool
+    # A false line whose failing link the checker named (from its reason): the two expressions and their values
+    named: NamedFailure | None = None
+    carried: StepResult | None = None  # the earlier line whose last expression the failing link starts from
+    chain: bool = False  # the line holds more than one relation ("= k² + 2k = (k+1)²")
+    fx: str | None = None  # a function value in the failing link that the hypothesis line talks about: "T(k)"
 
     @property
     def small(self) -> str:
@@ -713,8 +757,40 @@ def _context(step: StepResult, proof: CheckResult, profile: StudentProfile | Non
         mv = re.match(r"\s*([A-Za-z]\w*)\s*=", head)
         if mv and var == "the variables":
             var = mv.group(1)
-    return _Ctx(step, step.step, prev, hyp, above[-2:], mistake, var, assign, left, right, rest,
-                _pretty(step.passes_with), repeat, concrete)
+    c = _Ctx(step, step.step, prev, hyp, above[-2:], mistake, var, assign, left, right, rest,
+             _pretty(step.passes_with), repeat, concrete)
+    if step.status == "false" and not step.detail.inconsistent:
+        c.named = parse_false_reason(step.reason, step.counterexample)
+    if c.named:
+        c.carried = _carried_from(step, above, c.named)
+        c.chain = len(readback_links(step.readback) or []) > 1
+        if hyp is not None:
+            said = _flat(hyp.readback) + "\n" + _flat(hyp.student_line)
+            c.fx = next((f for f in _FUNC_APP.findall(c.named.left) if _flat(f) in said), None)
+    return c
+
+
+_FUNC_APP = re.compile(r"(?<![A-Za-z])[A-Za-z]\([^()]*\)")  # T(k), f(n+1)
+
+
+def _flat(s: str | None) -> str:
+    """An expression for comparison: no spaces or multiplication dots, one wrapping bracket pair dropped."""
+    return re.sub(r"[\s·×*]+", "", pretty_expr(s or ""))
+
+
+def _carried_from(step: StepResult, above: list[StepResult], named: NamedFailure) -> StepResult | None:
+    """The line the failing link continues from: line k starts with a relation ("= k² + 2k = …") and the link's
+    first expression is where the nearest line above it (notes skipped) ends. The slip is then in the step
+    between the two lines."""
+    if not starts_with_relation(step.student_line):
+        return None
+    want = _flat(named.left)
+    for s in reversed(above):
+        if s.status in ("note", "unreadable"):
+            continue
+        ends = {_flat(last_expression(t) or "") for t in (s.student_line, _claim_part(s.readback))}
+        return s if want and want in ends else None
+    return None
 
 
 # =====================================================================================================
@@ -749,6 +825,59 @@ def _pick(c: _Ctx, base: tuple[str, str], concrete: tuple[str, str], repeat_h1: 
     if c.concrete:
         return concrete
     return base
+
+
+def _named_evidence_hint(c: _Ctx, question: str) -> str:
+    """Hint 3 for a false line whose failing link is named: the two expressions and their values, then the
+    pattern of the difference when the checker found one (both quoted from the reason), then the question."""
+    nf = c.named
+    options = []
+    if nf.pattern:
+        options.append(f"{nf.evidence()} {nf.pattern} {question}")
+        options.append(f"{nf.evidence()} For every {nf.who} we tried, the difference is exactly {nf.amount}. "
+                       f"{question}")
+    options.append(f"{nf.evidence()} {question}")
+    return next((o for o in options if len(o) <= MAX_HINT_CHARS), options[-1])
+
+
+def _named_slip_hints(c: _Ctx) -> list[str]:
+    """A false equation whose failing link is named: point at that link, then at the two expressions, then
+    show the values and how the two expressions differ. Never the corrected expression or the missing term."""
+    k, nf = c.k, c.named
+    A, B = nf.left, nf.right
+    p = c.carried.step if c.carried else None
+    compare = "Expand both and compare them term by term: what changed?"
+    if p:
+        h1 = (f"Line {k} rewrites the right-hand side of line {p}. Check that every term made it across "
+              f"unchanged, and that nothing new appeared.")
+        if c.fx and c.hyp:
+            h2 = f"In line {k}, {A} became {B}. Put in what line {c.hyp.step} says about {c.fx}, then count the " \
+                 f"terms before and after."
+        else:
+            h2 = f"In line {k}, {A} became {B}. {compare}"
+        conc1 = f"Between line {p} and line {k}, {A} became {B}. Compare them one term at a time."
+    elif c.chain:
+        h1 = f"Line {k} makes more than one claim in a row. Check each step of it on its own."
+        h2 = f"In line {k}, {A} became {B}. {compare}"
+        conc1 = f"In line {k}, {A} became {B}, and those two are not equal. Compare them one term at a time."
+    else:
+        h1 = f"Look again at line {k}: are its two sides really equal?"
+        h2 = f"Expand {A} and {B} fully and compare them term by term. Which terms do not match?"
+        conc1 = f"The two sides of line {k}, {A} and {B}, are not equal. Compare them one term at a time."
+    h1, h2 = _pick(
+        c,
+        (h1, h2),
+        (conc1, f"Put {c.small} into {A} and into {B}. Which term gives a different number?"),
+        _repeat_opening(c, f"put {c.small} into {A} and into {B}, and compare."))
+    if nf.pattern and nf.direction:
+        what = f"a difference of exactly {nf.amount}"
+        if not re.fullmatch(r"[\d.]+", nf.amount):
+            what = f"a difference that grows with {nf.who}"
+        question = (f"Where between line {p} and line {k} could {what} come from?" if p else
+                    f"Which term could make {what}?")
+    else:
+        question = "Which term accounts for the difference?"
+    return [h1, h2, _named_evidence_hint(c, question)]
 
 
 def _template_hints(c: _Ctx, proof: CheckResult) -> list[str]:
@@ -844,6 +973,9 @@ def _template_hints(c: _Ctx, proof: CheckResult) -> list[str]:
                   f"about did you not mean to include?")
         return [h1, h2, h3]
 
+    if st.status == "false" and c.mistake == "arithmetic_slip" and c.named:
+        return _named_slip_hints(c)
+
     if st.status == "false" and c.mistake == "arithmetic_slip":
         h1, h2 = _pick(
             c,
@@ -866,8 +998,12 @@ def _template_hints(c: _Ctx, proof: CheckResult) -> list[str]:
             (f"Line {k} does not hold for every {c.var}. Test the smallest values your proof allows.",
              f"Which reason did you use for line {k}? Does it really give the inequality in that direction?"),
             _repeat_opening(c, f"test line {k} by hand for a few small values of {c.var}.") if c.mistake else None)
-        h3 = (f"{_evidence(c)} Which step of your reasoning fails at that value?" if c.assign else
-              f"Test line {k} at a few small values. Where does your reasoning break?")
+        if c.named:
+            h3 = _named_evidence_hint(c, "Which step of your reasoning fails at that value?")
+        elif c.assign:
+            h3 = f"{_evidence(c)} Which step of your reasoning fails at that value?"
+        else:
+            h3 = f"Test line {k} at a few small values. Where does your reasoning break?"
         return [h1, h2, h3]
 
     # not_justified

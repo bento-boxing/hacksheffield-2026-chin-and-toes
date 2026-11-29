@@ -20,6 +20,7 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from . import guard, numeric
 from .lean_runner import HEADER, run_lean
@@ -376,10 +377,12 @@ def reason_for(
     inconsistent: bool = False,
     relation: str | None = None,
     definition: bool = False,
+    named: NamedFailure | None = None,
 ) -> str:
     """The student-facing `reason` text for a step. One place, so the checker and a TA override agree.
     `definition`: a `hypothesis` step closed by one of the question's own facts (e.g. the definition of T),
-    not by an earlier line of the student's."""
+    not by an earlier line of the student's. `named`: for a `false` line, the failing link with its two
+    expressions named (see `NamedFailure`); without it the reason quotes the counterexample."""
     if status == "verified":
         if depends_on:
             return f"A valid step, but it rests on {_lines_text(sorted(depends_on))} a problem."
@@ -392,6 +395,8 @@ def reason_for(
         # No relation sentence here, even when Lean confirmed the line with ≤ or ≥ in place of =: on a line with
         # a counterexample the mistake is usually something else (a dropped term), and the hint would steer the
         # student towards the wrong edit. The TA sees it in detail.lean_message.
+        if named is not None:
+            return named.reason()
         if counterexample:
             return f"This does not hold: {counterexample}."
         return "This does not hold."
@@ -425,6 +430,225 @@ def _pretty_condition(passes_with: str | None) -> str:
     if not passes_with:
         return ""
     return passes_with.replace(">=", "≥").replace("!=", "≠")
+
+
+# ---------------------------------------------------------------- naming the failing link (false lines)
+#
+# "left side is 4, right side is 3" is meaningless on a line such as "= k² + 2k = (k+1)²", which starts with a
+# relation and holds two. For a false line the reason names the first link that fails and its two expressions,
+# as the student reads them, and says how the two differ when the numbers show a simple pattern:
+#
+#   This does not hold: at k = 1, T(k) + 2k + 1 is 4 but k² + 2k is 3. For every k we tried, T(k) + 2k + 1 is
+#   exactly 1 more than k² + 2k.
+#
+# The counterexample keeps its documented format ("k = 1: left side is 4, right side is 3"); the reason is the
+# displayed source the tutor's hints quote from (`parse_false_reason` reads it back).
+
+MAX_NAME_CHARS = 60  # longer expressions are not named: the sentence would be unreadable
+PATTERN_POINTS = 3  # values a pattern must hold at before it is reported
+_OPEN_B, _CLOSE_B = "([{⌈⌊", ")]}⌉⌋"
+_REL_CANON = {"<=": "≤", ">=": "≥", "!=": "≠"}
+_PLAIN_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+_MATHS_WORDS = {"log", "ln", "sqrt", "exp", "sin", "cos", "tan", "max", "min", "mod"}
+
+
+@dataclass
+class NamedFailure:
+    """The failing link of a false line, in the student's notation, and how its two sides differ."""
+
+    assign: str  # "k = 1", exactly as the counterexample starts
+    left: str  # "T(k) + 2k + 1"
+    a: str  # "4", the left value as printed in the counterexample
+    right: str  # "k² + 2k"
+    b: str  # "3"
+    who: str | None = None  # the variable the pattern is about ("k"), or "case"
+    amount: str | None = None  # "1", "2k", "k/2"
+    direction: str | None = None  # "more" | "less"
+
+    @property
+    def pattern(self) -> str | None:
+        """'For every k we tried, T(k) + 2k + 1 is exactly 1 more than k² + 2k.' or None."""
+        if not (self.who and self.amount and self.direction):
+            return None
+        return (f"For every {self.who} we tried, {self.left} is exactly {self.amount} {self.direction} than "
+                f"{self.right}.")
+
+    def _values(self) -> str:
+        if self.a == self.b:  # a ≠ or a strict inequality that fails because the two are equal
+            return f"{self.left} and {self.right} are both {self.a}"
+        return f"{self.left} is {self.a} but {self.right} is {self.b}"
+
+    def evidence(self) -> str:
+        """'At k = 1, T(k) + 2k + 1 is 4 but k² + 2k is 3.'"""
+        return f"At {self.assign}, {self._values()}."
+
+    def reason(self) -> str:
+        text = f"This does not hold: at {self.assign}, {self._values()}."
+        return text + (f" {self.pattern}" if self.pattern else "")
+
+
+_CX_SIDES = re.compile(r"^(?P<assign>[^:]+):\s*left side is (?P<a>.+?), right side is (?P<b>.+?)\.?\s*$")
+_NAMED_PATTERN = (r"(?: For every (?P<who>\w+) we tried, (?P<left2>.+?) is exactly (?P<amount>\S+) "
+                  r"(?P<direction>more|less) than (?P<right2>.+?)\.)?$")
+_NAMED_REST = re.compile(r"^(?P<left>.+?) is (?P<a>\S+) but (?P<right>.+?) is (?P<b>\S+?)\." + _NAMED_PATTERN)
+_NAMED_SAME = re.compile(r"^(?P<left>.+?) and (?P<right>.+?) are both (?P<a>\S+?)\." + _NAMED_PATTERN)
+
+
+def parse_false_reason(reason: str | None, counterexample: str | None) -> NamedFailure | None:
+    """Read back a reason written by `NamedFailure.reason`, checked against the counterexample (same assignment,
+    same two values). None for any other reason (an older session, a TA's wording, a missing counterexample)."""
+    if not reason or not counterexample:
+        return None
+    cx = _CX_SIDES.match(counterexample.strip())
+    if not cx:
+        return None
+    assign, a, b = cx.group("assign").strip(), cx.group("a").strip(), cx.group("b").strip()
+    prefix = f"This does not hold: at {assign}, "
+    if not reason.startswith(prefix):
+        return None
+    rest = reason[len(prefix):].strip()
+    m = _NAMED_SAME.match(rest) if a == b else _NAMED_REST.match(rest)
+    if not m or m.group("a") != a or (a != b and m.group("b") != b):
+        return None
+    named = NamedFailure(assign, m.group("left"), a, m.group("right"), b)
+    if m.group("who"):
+        if m.group("left2") != named.left or m.group("right2") != named.right:
+            return None
+        named.who, named.amount, named.direction = m.group("who"), m.group("amount"), m.group("direction")
+    return named
+
+
+def _rel_links(text: str) -> list[tuple[str, str, str]] | None:
+    """'a = b ≤ c' -> [(a, '=', b), (b, '≤', c)], relations at the top level only ('=>' and '->' are not
+    relations). None if there is no relation, a side is empty or the brackets do not balance."""
+    spans: list[tuple[int, int, str]] = []
+    depth, i = 0, 0
+    while i < len(text):
+        ch, two = text[i], text[i:i + 2]
+        if ch in _OPEN_B:
+            depth += 1
+        elif ch in _CLOSE_B:
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0:
+            if two in _REL_CANON:
+                spans.append((i, i + 2, _REL_CANON[two]))
+                i += 2
+                continue
+            if two in ("=>", "->"):
+                i += 2
+                continue
+            if ch in "=≤≥<>≠":
+                spans.append((i, i + 1, ch))
+        i += 1
+    if depth != 0 or not spans:
+        return None
+    pieces, start = [], 0
+    for s, e, _ in spans:
+        pieces.append(text[start:s].strip())
+        start = e
+    pieces.append(text[start:].strip())
+    if not all(pieces):
+        return None
+    return [(pieces[k], spans[k][2], pieces[k + 1]) for k in range(len(spans))]
+
+
+def readback_links(readback: str) -> list[tuple[str, str, str]] | None:
+    """The links of a readback such as 'T(k) + 2·k + 1 = k² + 2·k, and k² + 2·k = (k + 1)²', in order."""
+    t = re.sub(r"^\s*Assumed:\s*", "", readback or "")
+    t = re.sub(r"^\s*for\b[^,:]*[,:]\s*", "", t, flags=re.I).strip().rstrip(".")
+    links: list[tuple[str, str, str]] = []
+    for part in re.split(r",?\s+and\s+", t):
+        got = _rel_links(part.strip())
+        if got is None:
+            return None
+        links += got
+    return links
+
+
+def pretty_expr(s: str) -> str:
+    """As a student writes it: '2·k' -> '2k', one bracket pair around the whole thing dropped."""
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"(\d)\s*·\s*(?=[A-Za-z(√])", r"\1", s)
+    if len(s) >= 2 and s[0] == "(" and s[-1] == ")":
+        depth = 0
+        for k, ch in enumerate(s):
+            depth += ch in _OPEN_B
+            depth -= ch in _CLOSE_B
+            if depth == 0 and k < len(s) - 1:
+                break
+        else:
+            s = s[1:-1].strip()
+    return s
+
+
+def _nameable(s: str | None) -> bool:
+    """A side we can name in a sentence: short, maths only, not a bare number (naming '3' as '3' says nothing)."""
+    if not s or len(s) > MAX_NAME_CHARS or _PLAIN_NUMBER.match(s):
+        return False
+    if any(f" {w} " in f" {s} " for w in ("is", "but", "and", "are")) or ":" in s:
+        return False
+    return not any(w.lower() not in _MATHS_WORDS for w in re.findall(r"[A-Za-z]{2,}", s))
+
+
+def _flatten_and(node) -> list:
+    if isinstance(node, tuple) and node and node[0] == "and":
+        return _flatten_and(node[1]) + _flatten_and(node[2])
+    return [node]
+
+
+def _nice(x: float, places: int = 2) -> bool:
+    return abs(x * 10 ** places - round(x * 10 ** places)) < 1e-6
+
+
+def _term(c, var: str) -> str:
+    """c·var as a student writes it: 1 -> 'k', 2 -> '2k', 1/2 -> 'k/2', 3/2 -> '3k/2'."""
+    f = Fraction(c).limit_denominator(4)
+    p, q = abs(f.numerator), f.denominator
+    head = var if p == 1 else f"{p}{var}"
+    return head if q == 1 else f"{head}/{q}"
+
+
+def difference_pattern(points: list[tuple[dict, object, object]], own: dict[str, str]
+                       ) -> tuple[str, str, str] | None:
+    """How left − right behaves over the sampled points, as (who, amount, direction), or None.
+
+    `points`: [(assignment, left value, right value)] (from `numeric.sample_sides`); `own`: the variables of
+    the comparison, {name: "nat" | "int" | "real"}. Reported only on at least PATTERN_POINTS points:
+    - the same non-zero difference everywhere ("exactly 1 more"): strong evidence of a lost or extra
+      constant term;
+    - a difference that is c times the one natural-number variable ("exactly k/2 less"), c a simple fraction.
+    """
+    try:
+        diffs = [(env, float(a) - float(b)) for env, a, b in points]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if len(diffs) < PATTERN_POINTS:
+        return None
+    who = next(iter(own)) if len(own) == 1 else "case"
+    d0 = diffs[0][1]
+    tol = 1e-9 * max(1.0, abs(d0))
+    if abs(d0) > 1e-9 and all(abs(d - d0) <= tol for _, d in diffs):
+        if not _nice(d0):
+            return None
+        return who, numeric.fmt_num(abs(d0)), "more" if d0 > 0 else "less"
+    if len(own) != 1:
+        return None
+    v = who
+    if own[v] != "nat" or any(not isinstance(env.get(v), int) or env[v] < 0 for env, _ in diffs):
+        return None
+    if any(env[v] == 0 and abs(d) > 1e-9 for env, d in diffs):
+        return None
+    ratios = [d / env[v] for env, d in diffs if env[v] > 0]
+    if len(ratios) < PATTERN_POINTS:
+        return None
+    c = ratios[0]
+    if abs(c) < 1e-9 or any(abs(r - c) > 1e-9 * max(1.0, abs(c)) for r in ratios):
+        return None
+    if abs(float(Fraction(c).limit_denominator(4)) - c) > 1e-9:
+        return None
+    return who, _term(abs(c), v), "more" if c > 0 else "less"
 
 
 # ---------------------------------------------------------------- side conditions
@@ -680,6 +904,7 @@ class _Check:
         self.detail = {i: StepDetail(lean=self.sp[i].lean) for i in self.ids}
         self.passes_with: dict[int, str] = {}
         self.counterexample: dict[int, str] = {}
+        self.named: dict[int, NamedFailure] = {}  # false lines whose failing link could be named
         self.relation: dict[int, str] = {}
         self.depends: dict[int, list[int]] = {}
         self.binders_inconsistent = False
@@ -887,7 +1112,7 @@ class _Check:
                 holds = self.num.check(i, self.status, problem, avoid=hit[2], negate=True)
                 if holds.found and breaks.found:
                     self.status[i] = "false"
-                    self.counterexample[i] = breaks.found.text
+                    self.name_failure(i, breaks.found, problem, avoid=hit[2])
                 elif holds.found or (breaks.skipped is None and breaks.evaluated == 0 and not breaks.found):
                     # holds where the condition fails but no failure seen, or the lines above already rule out
                     # every value that breaks it: Lean could not confirm the step, nothing shows it wrong
@@ -903,8 +1128,8 @@ class _Check:
             if rel:
                 self.relation[i] = rel
             if res.found:
-                self.counterexample[i] = res.found.text
                 self.status[i] = "false"
+                self.name_failure(i, res.found, problem)
             else:
                 self.status[i] = "not_justified"
 
@@ -955,6 +1180,70 @@ class _Check:
             if self.status.get(i) == "missing_condition" and pw and pw not in proved_under:
                 proved_under.append(pw)
         return self.finish(reaches, proved_under)
+
+    def name_failure(self, i: int, found: numeric.Found, problem, avoid: str | None = None) -> None:
+        """Record the counterexample of false line i and, when possible, name its first failing link (the
+        counterexample is then that link's own, so the reason and the counterexample agree)."""
+        self.counterexample[i] = found.text
+        try:
+            named, link = self._name(i, found, problem, avoid)
+        except Exception:  # noqa: BLE001 - naming is a nicety: the verdict and counterexample stand without it
+            return
+        if named is not None and link is not None:
+            self.counterexample[i] = link.text
+            self.named[i] = named
+
+    def _name(self, i: int, found: numeric.Found, problem, avoid: str | None
+              ) -> tuple[NamedFailure | None, numeric.Found | None]:
+        """(the named failing link, the counterexample for that link), or (None, None). A chain such as
+        'a = b ∧ b = c' is searched link by link, in order, so the first link that fails is the one named."""
+        node = self.num.nodes.get(i)
+        parts = _conj_parts(self.usable[i])
+        flat = _flatten_and(node) if node is not None else []
+        if not flat or len(flat) != len(parts):
+            return None, None
+        idx, f = None, None
+        if len(flat) == 1:
+            idx, f = 0, found
+        else:
+            for k, sub in enumerate(flat):
+                r = self.num.check(i, self.status, problem, avoid=avoid, target=sub)
+                if r.found:
+                    idx, f = k, r.found
+                    break
+        if f is None:
+            return None, None
+        sub = flat[idx]
+        if not (isinstance(sub, tuple) and sub[0] == "cmp") or f.cmp is not sub:
+            return None, None  # the failing part is not a plain comparison (an implication, say)
+        cx = _CX_SIDES.match(f.text)
+        if not cx:
+            return None, None  # no variables: there is no value to name
+        ops = [n[1] if isinstance(n, tuple) and n[0] == "cmp" else None for n in flat]
+        left = right = None
+        rb = readback_links(self.sp[i].readback)
+        if rb is not None and [op for _, op, _ in rb] == ops:
+            left, right = rb[idx][0], rb[idx][2]  # as the student was shown it ("Read as")
+        else:
+            got = _rel_links(parts[idx])
+            if got and len(got) == 1 and got[0][1] == sub[1]:
+                from .lean_agent import lean_to_text  # the readback renderer: the student's notation
+                left = lean_to_text(got[0][0], binders=self.spec.binders)
+                right = lean_to_text(got[0][2], binders=self.spec.binders)
+        left = pretty_expr(left) if left else None
+        right = pretty_expr(right) if right else None
+        if not (_nameable(left) and _nameable(right)) or left == right:
+            return None, None
+        named = NamedFailure(cx.group("assign").strip(), left, cx.group("a").strip(), right,
+                             cx.group("b").strip())
+        if sub[1] == "=":
+            types = self.num.model.var_types
+            own = {v: types.get(v, "real") for v in sorted(numeric.free_vars(sub))}
+            if own:
+                pattern = difference_pattern(self.num.samples(i, self.status, problem, sub), own)
+                if pattern:
+                    named.who, named.amount, named.direction = pattern
+        return named, f
 
     def pass_a_examples(self, goal_ok: bool) -> list[_Ex]:
         spec = self.spec
@@ -1138,7 +1427,8 @@ class _Check:
                                   definition=self.by_definition.get(i, False),
                                   counterexample=self.counterexample.get(i),
                                   inconsistent=d.inconsistent or (self.binders_inconsistent and st == "not_justified"),
-                                  relation=self.relation.get(i)),
+                                  relation=self.relation.get(i),
+                                  named=self.named.get(i) if st == "false" else None),
                 counterexample=self.counterexample.get(i) if st in ("false", "missing_condition") else None,
                 passes_with=self.passes_with.get(i) if st == "missing_condition" else None,
                 depends_on=deps,
@@ -1197,29 +1487,50 @@ class _Numeric:
             if node is not None:
                 self.nodes[i] = node
 
+    def _constraints(self, i: int, status: dict, exclude, target, avoid_node) -> tuple[list | None, str | None]:
+        """The facts a search for line i may assume: the binders and the earlier usable lines that are verified
+        or assumed (minus `exclude`). (None, why) when a fact about the variables involved could not be read."""
+        constraints = list(self.binder_constraints)
+        unparsed = list(self.model.unparsed)
+        for j in sorted(self.usable):
+            if j < i and j not in exclude and status.get(j) in ("verified", "assumption"):
+                if j in self.nodes:
+                    constraints.append(self.nodes[j])
+                else:
+                    unparsed.append(self.usable[j])
+        wanted = numeric.connected_vars(target, constraints, avoid_node)
+        wanted |= set(self.model.fun_sigs) | set(self.model.py_funcs)
+        for text in unparsed:
+            if _idents(text) & wanted:
+                return None, "a fact about these variables could not be read"
+        return constraints, None
+
     def check(self, i: int, status: dict, exclude=(), avoid: str | None = None,
-              negate: bool = False) -> numeric.Outcome:
-        """Search for values where the lines above hold and line i does not (with `negate`: where it does)."""
+              negate: bool = False, target=None) -> numeric.Outcome:
+        """Search for values where the lines above hold and line i does not (with `negate`: where it does).
+        `target`: a part of line i's statement to search instead of the whole line (one link of a chain)."""
         try:
-            target = self.nodes.get(i)
+            target = self.nodes.get(i) if target is None else target
             if target is not None and negate:
                 target = ("not", target)
             if target is None or not self.have_probe and not self.spec.steps[i - 1].py:
                 return numeric.Outcome(skipped="no numeric form")
-            constraints = list(self.binder_constraints)
-            unparsed = list(self.model.unparsed)
-            for j in sorted(self.usable):
-                if j < i and j not in exclude and status.get(j) in ("verified", "assumption"):
-                    if j in self.nodes:
-                        constraints.append(self.nodes[j])
-                    else:
-                        unparsed.append(self.usable[j])
             avoid_node = numeric.parse_lean(avoid) if avoid else None
-            wanted = numeric.connected_vars(target, constraints, avoid_node)
-            wanted |= set(self.model.fun_sigs) | set(self.model.py_funcs)
-            for text in unparsed:
-                if _idents(text) & wanted:
-                    return numeric.Outcome(skipped="a fact about these variables could not be read")
+            constraints, why = self._constraints(i, status, exclude, target, avoid_node)
+            if constraints is None:
+                return numeric.Outcome(skipped=why)
             return numeric.search_detail(self.model, self.variables, target, constraints, avoid_node)
         except Exception:  # noqa: BLE001
             return numeric.Outcome(skipped="evaluation failed")
+
+    def samples(self, i: int, status: dict, exclude, cmp) -> list:
+        """Both sides of the comparison `cmp` (part of line i) at small values where the lines above hold."""
+        try:
+            if not self.have_probe and not self.spec.steps[i - 1].py:
+                return []
+            constraints, _ = self._constraints(i, status, exclude, cmp, None)
+            if constraints is None:
+                return []
+            return numeric.sample_sides(self.model, self.variables, cmp, constraints)
+        except Exception:  # noqa: BLE001
+            return []

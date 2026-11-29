@@ -233,6 +233,12 @@ non-empty `depends_on` (the hints point at the line it rests on). No hints for a
 Reasons are written for display: conditions use ≥ and ≠ (e.g. "This only holds when n ≥ 3. For example it fails
 at n = 2: left side is 1, right side is 0."), while `passes_with` keeps the ASCII grammar (`"n >= 3"`).
 
+On a `false` line the reason names the first part of the line that fails and its two expressions, as the
+student writes them, and says how they differ when the numbers show a simple pattern: "This does not hold: at
+k = 1, T(k) + 2k + 1 is 4 but k² + 2k is 3. For every k we tried, T(k) + 2k + 1 is exactly 1 more than k² + 2k."
+(the counterexample is then that part's own, in the format above). When the expressions cannot be named (too
+long, a plain number, no variables) the reason stays "This does not hold: <counterexample>."
+
 ### status
 
 | Value | Meaning |

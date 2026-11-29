@@ -1107,6 +1107,10 @@ def _trustworthy(model: Model, node, env, a, b) -> bool:
 class Found:
     assignment: dict
     text: str
+    # the comparison the text is about (a node of the target tree) and its two values, when it is one
+    cmp: tuple | None = None
+    left: object = None
+    right: object = None
 
 
 @dataclass
@@ -1190,11 +1194,51 @@ def search_detail(model: Model, variables: list[Var], target, constraints: list,
                 continue
             own = free_vars(target) | (free_vars(avoid) if avoid is not None else set())
             label = ", ".join(f"{k} = {fmt_num(v)}" for k, v in env.items() if k in own)
-            out.found = Found(env, f"{label}: {text}" if label else text)
+            out.found = Found(env, f"{label}: {text}" if label else text, ev.last_cmp, a, b)
             return out
         return out
     except Exception:  # noqa: BLE001 - the numeric layer never takes a check down
         return Outcome(skipped="evaluation failed")
+
+
+def sample_sides(model: Model, variables: list[Var], cmp, constraints: list, limit: int = 12,
+                 max_vars: int = 3) -> list[tuple[dict, object, object]]:
+    """Both sides of the comparison `cmp` at up to `limit` assignments where every constraint is definitely
+    true, smallest values first: [(assignment, left value, right value)]. Used to describe how the two sides
+    of a false line differ. Anything that cannot be evaluated is left out; any failure gives []."""
+    try:
+        if not (isinstance(cmp, tuple) and cmp and cmp[0] == "cmp"):
+            return []
+        wanted = connected_vars(cmp, constraints)
+        known = {v.name for v in variables}
+        if wanted - known - set(model.fun_sigs) - set(model.py_funcs):
+            return []
+        variables = [v for v in variables if v.name in wanted]
+        if len(variables) > max_vars:
+            return []
+        names = {v.name for v in variables}
+        constraints = [c for c in constraints if free_vars(c) <= names]
+        ev = Evaluator(model)
+        model.work = 0
+        model._memo = {}
+        out = []
+        for env in _assignments(variables):
+            if model.work > MAX_WORK or len(out) >= limit:
+                break
+            if not all(ev.truth(c, env) is True for c in constraints):
+                continue
+            try:
+                a = ev.value(cmp[2], env, {})
+                b = ev.value(cmp[3], env, {})
+            except Exception:  # noqa: BLE001 - undefined here: skip this point
+                continue
+            if isinstance(a, bool) or isinstance(b, bool) or not all(isinstance(x, (int, float, Fraction))
+                                                                    for x in (a, b)):
+                continue
+            out.append((dict(env), a, b))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def search(model: Model, variables: list[Var], target, constraints: list, avoid=None) -> Found | None:
