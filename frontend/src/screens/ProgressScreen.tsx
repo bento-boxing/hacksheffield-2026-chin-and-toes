@@ -54,17 +54,15 @@ const AGENT_ICON: Record<AgentName, string> = {
 }
 
 const TITLE: Partial<Record<SessionState, string>> = {
-  reading: 'Reading your photo',
+  reading: 'Reading your handwriting',
   formalising: 'Turning your lines into Lean',
   checking: 'Checking every line',
 }
 
 const EXPECT: Partial<Record<SessionState, string>> = {
-  reading:
-    'Reading a photo takes about 45 s a page. Next you check what was read: nothing is checked until you confirm.',
-  formalising:
-    'Turning lines into Lean can take a few minutes for a proof margin hasn’t seen before. It all runs on this laptop.',
-  checking: 'Lean checks each line assuming the lines above it hold. This usually takes about 20 s.',
+  reading: 'About 45 s a page.',
+  formalising: 'This can take a few minutes for a proof we haven’t seen before.',
+  checking: 'This usually takes about 20 s.',
 }
 
 // ---------------------------------------------------------------- stages
@@ -199,7 +197,12 @@ function buildTimeline(events: ProgressEvent[]): Item[] {
   return items
 }
 
-function Timeline({ items }: { items: Item[] }) {
+/** Compare sentences loosely: letters and digits only, lower case. */
+function plain(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+}
+
+function Timeline({ items, headline }: { items: Item[]; headline: string }) {
   if (items.length === 0) {
     return <p className="muted small">The agents' steps will appear here as they happen.</p>
   }
@@ -231,7 +234,10 @@ function Timeline({ items }: { items: Item[] }) {
                 </span>
               )}
             </p>
-            <p className="tl-message">{it.message}</p>
+            {/* the running step is already the page's headline: don't say it twice */}
+            {!(it.running && headline && plain(it.message).startsWith(plain(headline))) && (
+              <p className="tl-message">{it.message}</p>
+            )}
           </div>
         </li>
       ))}
@@ -294,7 +300,10 @@ export default function ProgressScreen({ session, events }: ProgressScreenProps)
   const latest = events.length > 0 ? events[events.length - 1] : session.progress
   const items = buildTimeline(events)
   const isError = latest?.phase === 'error'
-  const message = latest?.message || 'Starting…'
+  const title = TITLE[session.state] ?? 'Working on your proof'
+  // The headline says what is running. A line under it only for an error, or a supervisor decision with no agent
+  // running yet (e.g. "Another proof is being checked: yours is next.").
+  const message = latest && (isError || latest.phase === 'decision') ? latest.message : ''
   const { start, now } = useClock()
   const elapsed = Math.floor((now - start) / 1000)
 
@@ -309,14 +318,15 @@ export default function ProgressScreen({ session, events }: ProgressScreenProps)
           <span />
         </div>
         <div className="progress-hero-body">
-          <h1 className="progress-title">{TITLE[session.state] ?? 'Working on your proof'}…</h1>
-          <p className={`progress-message${isError ? ' progress-message-error' : ''}`} aria-live="polite">
-            {message}
-          </p>
+          <h1 className="progress-title">{title}…</h1>
+          {message && (
+            <p className={`progress-message${isError ? ' progress-message-error' : ''}`} aria-live="polite">
+              {message}
+            </p>
+          )}
           <p className="progress-expect small muted">{EXPECT[session.state]}</p>
           <p className="progress-elapsed small faint">
-            You've been waiting {formatSeconds(elapsed)}. You can leave this page: your proof is saved, and
-            reloading picks up where it left off.
+            Waiting {formatSeconds(elapsed)}. You can leave this page: your proof is saved.
           </p>
         </div>
         <div className="progress-shimmer" aria-hidden="true" />
@@ -327,7 +337,7 @@ export default function ProgressScreen({ session, events }: ProgressScreenProps)
           <h2 id="timeline-title" className="progress-h2">
             What the agents are doing
           </h2>
-          <Timeline items={items} />
+          <Timeline items={items} headline={title} />
         </section>
         <Budget key={`${session.budget.seconds_used}:${session.budget.actions_used}`} session={session} />
       </div>

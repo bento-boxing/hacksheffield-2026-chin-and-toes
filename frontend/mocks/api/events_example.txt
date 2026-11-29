@@ -4,16 +4,16 @@
 # comments. The stream ends after phase 'finished': call EventSource.close() then.
 
 id: 28700278881
-data: {"seq": 28700278881, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Lines confirmed: turning them into Lean (this can take a few minutes).", "seconds": 0.0}
+data: {"seq": 28700278881, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Lines confirmed.", "seconds": 0.0}
 
 id: 28700278882
-data: {"seq": 28700278882, "state": "formalising", "agent": "lean", "phase": "start", "message": "Turning your lines into Lean (this can take a few minutes)...", "seconds": 0.0}
+data: {"seq": 28700278882, "state": "formalising", "agent": "lean", "phase": "start", "message": "Turning your lines into Lean...", "seconds": 0.0}
 
 id: 28700278883
 data: {"seq": 28700278883, "state": "formalising", "agent": "lean", "phase": "end", "message": "Lines turned into Lean.", "seconds": 0.0}
 
 id: 28700278884
-data: {"seq": 28700278884, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Every line is ready: checking them with Lean.", "seconds": 0.0}
+data: {"seq": 28700278884, "state": "formalising", "agent": "supervisor", "phase": "decision", "message": "Every line is ready.", "seconds": 0.0}
 
 id: 28700278885
 data: {"seq": 28700278885, "state": "checking", "agent": "checker", "phase": "start", "message": "Checking every line with Lean...", "seconds": 0.0}

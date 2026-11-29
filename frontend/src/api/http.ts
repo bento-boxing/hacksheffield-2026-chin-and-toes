@@ -15,7 +15,7 @@ import type {
 export const BACKEND_URL = 'http://localhost:8000'
 
 export const GENERIC_ERROR = 'Something went wrong sending that. Please try again.'
-export const NETWORK_ERROR = "Can't reach margin on this laptop."
+export const NETWORK_ERROR = "Can't reach the checker on this laptop."
 /**
  * Sent as the override note when the TA approves without one. The current backend rejects an empty note (400);
  * docs/api.md ("No email; TA deny (proposed)") proposes making the note optional, and until then this is the note.

@@ -146,7 +146,7 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
 
       {unsent && step && (
         <dl className="escalation-facts">
-          <dt>margin's verdict</dt>
+          <dt>Our verdict</dt>
           <dd>
             <strong>{verdict}</strong>. {step.reason}
           </dd>

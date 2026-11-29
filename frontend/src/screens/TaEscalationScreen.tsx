@@ -41,7 +41,7 @@ function LineEvidence({ view, label }: { view: TaStepView; label: string }) {
       <dl className="ta-facts">
         <dt>The student wrote</dt>
         <dd className="line-text">{view.student_line}</dd>
-        <dt>margin read it as</dt>
+        <dt>Read as</dt>
         <dd className="line-text ta-readback">{view.readback || <span className="muted">No readback.</span>}</dd>
         <dt>Why</dt>
         <dd>{view.reason}</dd>
@@ -209,7 +209,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
         {reason && <blockquote className="ta-student-message">{reason}</blockquote>}
       </div>
 
-      <LineEvidence view={evidence} label={before ? 'What margin said (before you approved it)' : 'What margin said'} />
+      <LineEvidence view={evidence} label={before ? 'Verdict (before your answer)' : 'Verdict'} />
 
       <div className="card stack-tight">
         <h2 className="ta-section-title">Hints the student saw</h2>

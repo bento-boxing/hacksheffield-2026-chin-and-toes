@@ -23,11 +23,11 @@ const TAB_LABEL: Record<InboxTab, string> = { open: 'Open', closed: 'Closed' }
 const EMPTY: Record<InboxTab, { title: string; text: string }> = {
   open: {
     title: 'Nothing waiting for you',
-    text: 'When a student sends you a line from margin, it appears here. Press Refresh to check again.',
+    text: 'When a student sends you a line, it appears here.',
   },
   closed: {
     title: 'Nothing closed yet',
-    text: 'Lines you approve or deny, and questions a student overtook by changing their proof, appear here.',
+    text: 'Lines you have answered appear here.',
   },
 }
 

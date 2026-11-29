@@ -100,7 +100,7 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
     const s = await refresh()
     setRefreshing(false)
     if (!s) return // the route shows the error banner
-    if (s.updated_at !== before) toast.show('Updated with the latest from margin.', { kind: 'success' })
+    if (s.updated_at !== before) toast.show('Updated.', { kind: 'success' })
     else if (s.escalations.some((e) => e.status === 'sent')) toast.show('No answer from your TA yet.')
     else toast.show('Already up to date.')
   }
@@ -176,7 +176,7 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
           {refreshing && <Spinner size="small" />}
           <span className="spacer" />
           <a className="btn btn-small btn-ghost" href={href(paths.log(session.session_id))}>
-            How margin checked this →
+            How we checked this →
           </a>
         </div>
 

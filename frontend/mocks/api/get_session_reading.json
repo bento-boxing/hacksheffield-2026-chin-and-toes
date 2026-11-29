@@ -15,7 +15,7 @@
     "state": "reading",
     "agent": "vision",
     "phase": "heartbeat",
-    "message": "Reading your handwriting (about a minute)...",
+    "message": "Reading your handwriting...",
     "seconds": 24.0
   },
   "notice": null,

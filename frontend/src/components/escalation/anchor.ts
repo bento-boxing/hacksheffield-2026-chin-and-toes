@@ -17,5 +17,5 @@ export function liveEscalationFor(session: Session, step: number): Escalation | 
 export const TRIGGER_TEXT: Record<EscalationTrigger, string> = {
   hints_exhausted: "You were still stuck after all three hints.",
   student_dispute: 'You think this line is right.',
-  not_justified_after_retries: "margin couldn't settle this line on its own.",
+  not_justified_after_retries: "We couldn't settle this line on our own.",
 }
