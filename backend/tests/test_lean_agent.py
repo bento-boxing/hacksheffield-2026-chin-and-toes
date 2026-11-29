@@ -542,6 +542,17 @@ def test_recorded_reply_hanoi(monkeypatch):
     assert spec.steps[5].lean is None and spec.steps[6].lean is None
 
 
+def test_faithfulness_exponents_and_subscripts():
+    """An exponent is its own number (1² is 1 and 2, not 12); a subscript is part of a name (c₁, n₀)."""
+    f = lean_agent.faithfulness_problem
+    assert f("Base: S(1) = 1 = 1².", "S 1 = 1 ∧ (1 : ℕ) = 1 ^ 2") is None  # was a false alarm
+    assert f("k² + 2k + 1 = (k+1)².", "k ^ 2 + 2 * k + 1 = (k + 1) ^ 2") is None
+    assert f("x¹⁰ = 1", "x ^ 10 = 1") is None
+    assert f("c₁2ⁿ⁻¹ ≤ 2ⁿ", "c₁ * 2 ^ (n - 1) ≤ 2 ^ n") is None
+    # the live rehearsal's real rewrite (the student wrote k² + 2k + 1) is still caught
+    assert f("S(k) + (2(k+1) − 1) = k² + 2k + 1", "S k + 2 * (k + 1) - 1 = k ^ 2 + 2 * (k + 1) - 1") is not None
+
+
 def test_item15_faithfulness_check_on_recorded_replies(monkeypatch):
     """No false alarms on the other three recorded replies; a repaired faithful statement is accepted."""
     for pid in ("demo_q1iii_tidy", "fc2_sgt_w3_q2", "fc2_notes_w3_triangular"):
