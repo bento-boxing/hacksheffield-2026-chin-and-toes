@@ -47,7 +47,7 @@ def reason_for(status, *, tactic=None, depends_on=None, passes_with=None, counte
         return ("We could not turn this line into something we can check. That is our limitation, not a mistake "
                 "of yours.")
     if status == "not_justified":
-        return "We could not confirm this follows from the lines above. Add a step explaining why."
+        return "We could not confirm this follows from the lines above."
     return "No claim to check on this line."
 
 

@@ -57,7 +57,7 @@ def demo_not_justified() -> CheckResult:
     r = demo()
     r.steps[6] = r.steps[6].model_copy(update={
         "status": "not_justified", "detail": StepDetail(),
-        "reason": "We could not confirm this follows from the lines above. Add a step explaining why."})
+        "reason": "We could not confirm this follows from the lines above."})
     return r
 
 
@@ -330,7 +330,7 @@ def test_evidence_must_show_the_values():
 def test_quotes_of_the_proof_are_exempt_from_wording_rule():
     r = CheckResult(steps=[
         S(1, "Replace n by n + 1 in T(n) = 2n.", "T(n+1) = 2(n+1)", "not_justified",
-          "We could not confirm this follows from the lines above. Add a step explaining why."),
+          "We could not confirm this follows from the lines above."),
     ])
     st = r.steps[0]
     ok = ["Look at line 1.", "You wrote “Replace n by n + 1 in T(n) = 2n.” What allows that?",

@@ -405,7 +405,7 @@ def reason_for(
         if inconsistent:
             return ("We could not check this line: the facts given in the question contradict each other, "
                     "so anything would follow from them.")
-        text = "We could not confirm this follows from the lines above. Add a step explaining why."
+        text = "We could not confirm this follows from the lines above."
         if relation:
             text += f" We could only confirm it with {relation} in place of =."
         return text

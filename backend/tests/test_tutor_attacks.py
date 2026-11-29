@@ -61,7 +61,7 @@ def nj():
     r = real_demo()
     r.steps[6] = r.steps[6].model_copy(update={
         "status": "not_justified", "detail": StepDetail(),
-        "reason": "We could not confirm this follows from the lines above. Add a step explaining why."})
+        "reason": "We could not confirm this follows from the lines above."})
     return r
 
 
