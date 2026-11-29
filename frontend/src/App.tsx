@@ -50,6 +50,35 @@ export default function App() {
   )
 }
 
+/** The notepad-and-pen mark, drawn for the dark header (white lines on the header's own violet). */
+function LogoMark() {
+  return (
+    <svg className="logo-mark" viewBox="6 4 54 54" aria-hidden="true" focusable="false">
+      <rect x="10" y="8" width="38" height="48" rx="6" fill="#32213a" stroke="#ffffff" strokeWidth="3" />
+      <path
+        d="M18 19 H38 M18 27 H31 M18 35 H26"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M17 44 L22 49 L30 39"
+        fill="none"
+        stroke="#5cc2c1"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <g transform="translate(31 38) rotate(40)">
+        <rect x="-3.5" y="-33" width="7" height="25" rx="1.5" fill="#5cc2c1" />
+        <rect x="-3.5" y="-33" width="7" height="6" rx="1.5" fill="#ffffff" />
+        <path d="M-3.5 -8 L3.5 -8 L0 0 Z" fill="#ffffff" />
+      </g>
+    </svg>
+  )
+}
+
 function Shell() {
   const route = useRoute()
   const [jumps, setJumps] = useState(0)
@@ -68,6 +97,7 @@ function Shell() {
       <div className="app">
         <header className="app-header">
           <a className="logo" href={href(paths.start())} aria-label="Proofread: start">
+            <LogoMark />
             Proofread
           </a>
           <nav className="app-nav">

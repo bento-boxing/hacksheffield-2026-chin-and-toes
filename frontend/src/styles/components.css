@@ -24,6 +24,9 @@
 }
 
 .logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-family: var(--font-math);
   font-size: var(--text-xl);
   font-style: italic;
@@ -34,6 +37,11 @@
 }
 .logo:hover {
   color: var(--brand-frost);
+}
+.logo-mark {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
 }
 
 .app-nav {
