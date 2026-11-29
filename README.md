@@ -7,31 +7,31 @@ package, the `MARGIN_*` settings and the documents in `docs/`).
 
 ## Inspiration
 
-First-year maths students hand-write proofs every week, and usually the only person who can say which line went wrong is a tutor shared with a whole class. Feedback arrives days later as a mark, and a chatbot will write the entire proof instead, which short-circuits the thinking the exercise was set for. Students who cannot reach office hours or pay for a private tutor are left without help. We wanted to give every student that line-by-line feedback on their own laptop, with no account or internet connection needed.
+First-year maths students hand-write proofs every week, and usually the only person who can say which line went wrong is a tutor shared with a whole class. A chatbot will write the entire proof instead, which short-circuits the thinking the exercise was set for. We wanted every student to get line-by-line feedback on their own laptop, including those who cannot reach office hours or pay for a private tutor.
 
 ## What it does
 
-You photograph your handwritten proof and tell Proofread what the question asked you to prove. It reads the page into numbered lines for you to confirm, then checks each line with Lean, a proof assistant used by research mathematicians. For a line that fails you get the reason and a counterexample, followed by up to three hints that never give the corrected line away. If you are still stuck or you disagree with a verdict, a teaching assistant can inspect that line and overrule it or reply. The photo, the models and the checking all stay on your device, so it works with the Wi-Fi off and your coursework is never uploaded.
+You photograph your handwritten proof and tell Proofread what you were asked to prove. It reads the page into numbered lines for you to confirm, then checks each line with Lean, a proof assistant used by research mathematicians. A line that fails comes back with a counterexample and up to three hints that never give the corrected line away. If you disagree with a verdict, a teaching assistant can inspect that line and overrule it. Everything stays on your device, so it works with the Wi-Fi off and your coursework is never uploaded.
 
 ## How we built it
 
-Lean 4 with mathlib does the checking, so the verdicts need no AI at all. Two small open models run locally through Ollama so that students do not have to write Lean themselves: glm-ocr reads the handwriting and qwen3:8b translates each line. A supervisor written in plain Python runs six specialised agents in a plan, act and observe loop with a step budget and a log of every decision. Guardrails are enforced in code, so nothing is checked before the student confirms the lines and a translation that changes what they wrote is rejected. The backend is FastAPI, the frontend is React, and we wrote most of the code with Claude Code.
+Lean 4 with mathlib does the checking, so the verdicts need no AI at all. Two small open models run locally through Ollama so that students do not have to write Lean: glm-ocr reads the handwriting and qwen3:8b translates each line. A supervisor in plain Python runs six specialised agents in a plan, act and observe loop with a step budget and a decision log. Guardrails are enforced in code, so nothing is checked before the student confirms the lines. We wrote most of the code with Claude Code, with FastAPI behind a React interface.
 
 ## Challenges we ran into
 
-Everything runs on a laptop CPU, which means translating a short proof takes one to two minutes. The language model sometimes corrected the student's mistake while translating it, so we added a check that rejects translations which change the line. The handwriting reader gets about two lines in three exactly right on our own notes, which is why students confirm what was read.
+Everything runs on a laptop CPU, which means translating a short proof takes one to two minutes. The language model sometimes corrected the student's mistake while translating it, so we added a check that rejects translations which change the line.
 
 ## Accomplishments that we're proud of
 
-On a first-year induction proof, Proofread reports that line 5 only holds when n ≥ 3 and gives n = 2 as the counterexample. That is a missing case which is easy to overlook when marking by hand. It also takes a photographed proof with nothing stored from image to verdict in under three minutes offline.
+On a first-year induction proof, Proofread reports that line 5 only holds when n ≥ 3 and gives n = 2 as the counterexample. It also takes a photographed proof with nothing stored from image to verdict in under three minutes offline.
 
 ## What we learned
 
-A small local model is enough when it is never asked to judge the mathematics, which is what lets Proofread run on an ordinary laptop with no subscription. We also found that proofs submitted without the question mostly could not be checked, so the question is now required.
+A small local model is enough when it is never asked to judge the mathematics, which is what lets Proofread run on an ordinary laptop with no subscription.
 
 ## What's next for Proofread
 
-We want to read the question from a photo of the problem sheet and to support proofs by cases and big-O questions. Proofread currently needs a laptop with 16 GB of memory, so making it lighter would bring it to the students most likely to be left out.
+We want to read the question from a photo of the problem sheet and to support proofs by cases. Proofread currently needs 16 GB of memory, so making it lighter would bring it to the students most likely to be left out.
 
 ---
 
