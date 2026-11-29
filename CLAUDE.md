@@ -50,6 +50,11 @@ Measured on the demo laptop (CPU only), so plan around these:
   (T read as π, O as 0, LHS as 2HS), most of which are now flagged on the confirm screen. Short, neat inductions
   read with 0-2 lines to fix. Only tested on clean digital-ink exports, not phone photos. The confirm step is
   essential; the main demo proofs use typed lines.
+- **Photo to verdict, unedited (29 Nov, the ten cropped test proofs, definitions and claim typed in):** plain
+  algebraic inductions work (two Hanoi proofs, triangular numbers, a 13-line sum bound: 41 of 42 verdicts right).
+  Inductions with logs and ceilings mostly come back "could not translate" after 7-8 minutes, and the big-O, Θ
+  and counting questions fail outright. A whole page instead of a crop doubles the lines read (half are not the
+  proof). The two Hanoi crops match the stored proofs (spaces are ignored): about 25 s to read, 25 s to check.
 - **Hints:** template hints are instant and better than the model's for the demo line. The model path takes
   12-40 s per attempt and is often rejected by the critic for working the answer out for the student.
 - **RAM:** both models loaded together take about 8 GB; one Lean run maps about 4 GB.
