@@ -7,35 +7,31 @@ package, the `MARGIN_*` settings and the documents in `docs/`).
 
 ## Inspiration
 
-On a first-year maths module, students hand-write proofs every week, and the only person who can tell them which line went wrong is a tutor with a room full of other students to get round. That attention is the real barrier. Feedback comes back days later as a mark, the model solution takes a different route from yours, and a chatbot will write the whole proof for you, which short-circuits the thinking the exercise was set for. Students who cannot get to office hours or afford a private tutor go without. We wanted every student to have a patient checker for their own working that lives on their own laptop, needs no account or signal, and leaves the proof for them to finish.
+First-year maths students hand-write proofs every week, and usually the only person who can say which line went wrong is a tutor shared with a whole class. Feedback arrives days later as a mark, and a chatbot will write the entire proof instead, which short-circuits the thinking the exercise was set for. Students who cannot reach office hours or pay for a private tutor are left without help. We wanted to give every student that line-by-line feedback on their own laptop, with no account or internet connection needed.
 
 ## What it does
 
-You photograph your handwritten proof and say what the question asked you to prove. Proofread reads it into numbered lines, which you confirm, and then checks every line with Lean, a proof assistant used by research mathematicians. It tells you which line fails and why, with a counterexample or the condition under which the line would hold, and it coaches you with up to three hints that never give the corrected line away. If you are still stuck or you disagree with a verdict, that one line goes to a teaching assistant, who can inspect the reasoning, overrule it or reply, and you carry on from there.
-
-It is local-first in the strict sense of the theme. The photo, both models and the checking stay on your device, so it works with the Wi-Fi off, there is no service to go down the night before an exam, and your coursework is never uploaded anywhere.
+You photograph your handwritten proof and tell Proofread what the question asked you to prove. It reads the page into numbered lines for you to confirm, then checks each line with Lean, a proof assistant used by research mathematicians. For a line that fails you get the reason and a counterexample, followed by up to three hints that never give the corrected line away. If you are still stuck or you disagree with a verdict, a teaching assistant can inspect that line and overrule it or reply. The photo, the models and the checking all stay on your device, so it works with the Wi-Fi off and your coursework is never uploaded.
 
 ## How we built it
 
-Lean 4 with mathlib does the checking. Two small open models run locally through Ollama: glm-ocr reads the handwriting and qwen3:8b translates each line into Lean. Neither model decides whether a line is correct. The checking itself needs no AI at all, and the models are there so that a first-year does not have to learn Lean to use it.
-
-A supervisor written in plain Python orchestrates six specialised agents (reader, translator, checker, tutor, TA helper and memory) in a plan, act and observe loop with a step budget, streaming progress to the browser and logging every decision. The guardrails are enforced in code: nothing is checked until the student confirms the lines, a translation that changes what the student wrote is rejected, and a hint that contains the fix is thrown away. The backend is FastAPI and the frontend is React. We wrote most of the code with Claude Code.
+Lean 4 with mathlib does the checking, so the verdicts need no AI at all. Two small open models run locally through Ollama so that students do not have to write Lean themselves: glm-ocr reads the handwriting and qwen3:8b translates each line. A supervisor written in plain Python runs six specialised agents in a plan, act and observe loop with a step budget and a log of every decision. Guardrails are enforced in code, so nothing is checked before the student confirms the lines and a translation that changes what they wrote is rejected. The backend is FastAPI, the frontend is React, and we wrote most of the code with Claude Code.
 
 ## Challenges we ran into
 
-Everything runs on a laptop CPU, so translating a short proof takes one to two minutes. The language model sometimes corrected the student's mistake while translating it, which made a wrong line come out as verified, so we added a check in code that rejects translations which change the line. Handwriting was the other weak point, since the reader gets about two lines in three exactly right on our own notes, which is why the student always confirms what was read.
+Everything runs on a laptop CPU, which means translating a short proof takes one to two minutes. The language model sometimes corrected the student's mistake while translating it, so we added a check that rejects translations which change the line. The handwriting reader gets about two lines in three exactly right on our own notes, which is why students confirm what was read.
 
 ## Accomplishments that we're proud of
 
-On a first-year induction proof Proofread finds a case that is easy to miss. It reports that line 5 only holds when n ≥ 3, gives n = 2 as the counterexample, and concludes that the proof only establishes the result for n ≥ 3. It also works on a photographed proof with nothing stored, going from image to verdict in under three minutes offline.
+On a first-year induction proof, Proofread reports that line 5 only holds when n ≥ 3 and gives n = 2 as the counterexample. That is a missing case which is easy to overlook when marking by hand. It also takes a photographed proof with nothing stored from image to verdict in under three minutes offline.
 
 ## What we learned
 
-A small local model is enough when it is never asked to judge the mathematics, and that is also what lets the whole thing run on an ordinary laptop with no subscription. The human steps mattered more than we expected, because a proof we ran without stating the question mostly could not be checked.
+A small local model is enough when it is never asked to judge the mathematics, which is what lets Proofread run on an ordinary laptop with no subscription. We also found that proofs submitted without the question mostly could not be checked, so the question is now required.
 
 ## What's next for Proofread
 
-Reading the question from a photo of the problem sheet, supporting proofs by cases and big-O questions, and testing on phone photos of paper. It currently needs a laptop with 16 GB of memory, so making it lighter is what would bring it to the students most likely to be left out.
+We want to read the question from a photo of the problem sheet and to support proofs by cases and big-O questions. Proofread currently needs a laptop with 16 GB of memory, so making it lighter would bring it to the students most likely to be left out.
 
 ---
 
