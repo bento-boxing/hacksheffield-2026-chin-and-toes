@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api/client.ts'
 import ErrorBanner from '../components/ErrorBanner.tsx'
 import { useAsyncAction } from '../hooks/useAsyncAction.ts'
-import { DEMO_CLAIM, DEMO_CONTEXT, DEMO_LINES } from '../lib/demo.ts'
+import { DEMO_CLAIM, DEMO_CONTEXT, DEMO_LINES, PHOTO_CLAIM, PHOTO_CONTEXT, PHOTO_TITLE } from '../lib/demo.ts'
 import { plural } from '../lib/format.ts'
 import { getLastSessionId, href, navigate, paths, rememberSession } from '../router.ts'
 import PhotoPicker, { type Photo } from './start/PhotoPicker.tsx'
@@ -35,11 +35,18 @@ export default function StartScreen() {
   const ready = mode === 'photo' ? photos.length > 0 : lines.length > 0
 
   const useExample = () => {
-    setContext(DEMO_CONTEXT)
-    setClaim(DEMO_CLAIM)
+    // Photo tab: the question for the handwritten odd-sum page. Typed tab: the stored example, proof included.
+    if (mode === 'photo') {
+      setContext(PHOTO_CONTEXT)
+      setClaim(PHOTO_CLAIM)
+      setTitle(PHOTO_TITLE)
+    } else {
+      setContext(DEMO_CONTEXT)
+      setClaim(DEMO_CLAIM)
+      setTitle(DEMO_CLAIM)
+      setTyped(DEMO_LINES.join('\n'))
+    }
     setClaimMissing(false)
-    setTitle(DEMO_CLAIM)
-    if (mode === 'typed') setTyped(DEMO_LINES.join('\n'))
     setFormError(null)
   }
 

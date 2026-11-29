@@ -28,3 +28,9 @@ export const FIXED_LINES: readonly string[] = [
   '2 log₂((n+3)/3) + 1 = 2 log₂(√2 (n+3)/3) ≤ 2 log₂(n+1), because √2 (n+3) ≤ 3(n+1).',
   'So T(n+1) ≤ 2 log₂(n+1), which completes the induction.',
 ]
+
+// The question for the photographed proof in the demo (the sum of the first n odd numbers): "use the example"
+// on the photo tab. Its lines are handwritten, so only the question is filled in.
+export const PHOTO_CONTEXT = 'T(1) = 1, T(n+1) = T(n) + 2n + 1'
+export const PHOTO_CLAIM = 'T(n) = n² for all n ≥ 1'
+export const PHOTO_TITLE = 'Sum of the first n odd numbers'
