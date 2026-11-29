@@ -83,8 +83,8 @@ class FakeParts:
         return [c[0] for c in self.calls]
 
     # part 3
-    def read_images(self, images):
-        self._enter("read_images", images)
+    def read_images(self, images, context=""):
+        self._enter("read_images", images, context=context)
         lines = [Line(n=i, text=t, page=1) for i, t in enumerate(LINES, 1)]
         lines[2] = Line(n=3, text="Then T(n) = T(⌈(n+1)/3⌉) + 1.", page=1,
                         flag="This says T(n), but the lines around it use T(n+1). Please check what you wrote.")

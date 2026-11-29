@@ -49,7 +49,7 @@ MAX_SECONDS = float(os.environ.get("MARGIN_RUN_SECONDS", "600"))
 # How many supervisor runs go at once. The scarce things are guarded machine-wide (one model call at a time, two Lean
 # processes: margin.locks), so a stored proof's Lean check can go ahead while a live session waits on a long
 # formalise. A run beyond this many waits its turn ("Another proof is being checked: yours is next.").
-MAX_RUNS = max(1, int(os.environ.get("MARGIN_MAX_RUNS", "2")))
+MAX_RUNS = config.MAX_RUNS
 HEARTBEAT_SECONDS = 3.0
 MAX_TURNS = 30  # hard stop for the loop itself, independent of the budget
 # Time kept back from a formalise call so a golden fallback and the check still fit in the budget. A real check
@@ -246,7 +246,7 @@ def golden_lookup(lines: list[Line]) -> ProofSpec | None:
 class Agents:
     """Every call into parts 1 to 5 goes through one of these. Swap any of them in tests."""
 
-    read_images: Callable  # vision.read_images(images) -> Transcription
+    read_images: Callable  # vision.read_images(images, *, context) -> Transcription
     formalise: Callable  # lean_agent.formalise(lines, context, claim, *, only_steps, previous) -> ProofSpec
     validate_spec: Callable  # checker.validate_spec(spec) -> {step: reason}
     check_proof: Callable  # checker.check_proof(spec) -> CheckResult
@@ -793,7 +793,8 @@ class Supervisor:
                         message="the model server is not reachable: the student types the lines")
         images = store.load_images(s.id, s.image_count)
         r = self.call(s.id, "vision", "read_images", self.agents.read_images, images, timeout=remaining,
-                      state=s.state, progress=PROGRESS["read"], expect=Transcription)
+                      state=s.state, progress=PROGRESS["read"], expect=Transcription,
+                      context=" ".join(x for x in (s.context, s.claim) if x))
         tr: Transcription = r.value
         if not tr.lines:
             raise AgentFailed("invalid", ValueError("no lines"), r.seconds, r.stats)

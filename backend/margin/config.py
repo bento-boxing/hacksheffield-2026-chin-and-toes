@@ -39,6 +39,9 @@ TA_EMAIL = os.environ.get("MARGIN_TA_EMAIL", "")
 # Cross-process locks (shared by every worktree on this machine): the model is one CPU, Lean maps 4 GB.
 LOCK_DIR = Path(os.environ.get("MARGIN_LOCK_DIR", "/tmp/margin-locks"))
 MAX_LEAN_PROCESSES = 2
+# How many supervisor runs (sessions being read, formalised or checked) go at once; a further one waits its turn.
+# Two lets a stored proof be checked while a live one is still with the model.
+MAX_RUNS = max(1, int(os.environ.get("MARGIN_MAX_RUNS", "2")))
 
 # Experimental, off unless set. A small Lean prover model used as a last resort on lines the fixed tactics
 # cannot close; Lean still has to accept whatever it writes.

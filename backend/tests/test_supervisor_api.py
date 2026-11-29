@@ -152,6 +152,9 @@ def test_photo_upload_flags_then_confirm(client, sup, parts):
     assert s["lines"][2]["flag"] and "T(n)" in s["lines"][2]["text"]
     assert "formalise" not in parts.names()
     assert decisions(client, s["session_id"]) == ["read", "wait_for_student"]
+    # the reader is given the question's definitions and claim, for its misread flags (a π where the question has T)
+    read = next(c for c in parts.calls if c[0] == "read_images")
+    assert CONTEXT in read[2]["context"] and CLAIM in read[2]["context"]
     s = confirm(client, sup, s["session_id"])
     assert s["state"] == "done" and s["lines"][2]["text"] == LINES[2] and s["lines"][2]["flag"] is None
 

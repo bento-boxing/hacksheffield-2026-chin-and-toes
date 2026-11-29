@@ -193,7 +193,7 @@ def test_1_invalid_draft_view_and_override_use_fallbacks(client, sup):
     Transcription.model_construct(lines=[], source="model"),
 ])
 def test_10_malformed_vision_output_lets_the_student_type(client, sup, bad):
-    sup.agents.read_images = lambda images: bad
+    sup.agents.read_images = lambda images, **kw: bad
     sid = client.post("/sessions", files=[("images", ("p.png", png(), "image/png"))]).json()["session_id"]
     sup.wait(sid, 10)
     s = client.get(f"/sessions/{sid}").json()
@@ -203,7 +203,7 @@ def test_10_malformed_vision_output_lets_the_student_type(client, sup, bad):
 
 
 def test_10_vision_dict_lines_are_validated(client, sup):
-    sup.agents.read_images = lambda images: Transcription.model_construct(lines=[{"n": 7, "text": "x"}],
+    sup.agents.read_images = lambda images, **kw: Transcription.model_construct(lines=[{"n": 7, "text": "x"}],
                                                                           source="model")
     sid = client.post("/sessions", files=[("images", ("p.png", png(), "image/png"))]).json()["session_id"]
     sup.wait(sid, 10)
