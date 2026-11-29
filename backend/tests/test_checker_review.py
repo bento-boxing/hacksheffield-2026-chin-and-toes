@@ -598,3 +598,41 @@ def test_fixed_demo_fixture_matches_its_transcription():
     assert "(hn : 2 ≤ n)" in fx["spec"]["binders"]
     ih = fx["spec"]["steps"][2]
     assert ih["kind"] == "assumption" and ih["lean"].startswith("3 ≤ n ∧ ∀ k : ℕ, 2 ≤ k → k ≤ n →")
+
+
+# ---------------------------------------------------------------- demo fixtures: wording
+
+
+def _definition_trace_run(src, timeout=0):
+    """Fake Lean where every claim is closed by the definition-only attempt."""
+    msgs = []
+    for start, pl, concl, proof in blocks(src):
+        if proof.startswith('fail "MARGIN:probe"'):
+            msgs.append(LeanMessage("error", pl, 0, "MARGIN:probe\n⊢ False"))
+        elif concl == "False":
+            msgs.append(LeanMessage("error", pl, 0, "failed"))
+        else:
+            msgs.append(LeanMessage("information", pl, 0, "MARGIN:definition"))
+    return LeanRun(exit_code=1, messages=msgs)
+
+
+def test_definition_wording_needs_a_fact_in_the_binders(monkeypatch):
+    monkeypatch.setattr(checker, "run_lean", _definition_trace_run)
+    plain = checker.check_proof(ProofSpec(binders="(n m : ℕ)", steps=[S(1, "claim", "0 * 1 = 0")]))
+    assert plain.steps[0].reason != "Uses the definition, and its conditions hold."
+    with_fact = checker.check_proof(ProofSpec(binders="(T : ℕ → ℕ) (hT1 : T 1 = 1)", steps=[S(1, "claim", "T 1 = 1")]))
+    assert with_fact.steps[0].reason == "Uses the definition, and its conditions hold."
+
+
+def test_definition_attempt_only_applies_hypotheses():
+    """`apply_assumption` alone also tries rfl and trivial, which would label plain arithmetic a definition."""
+    assert "apply_assumption only [*]" in checker.MACROS
+
+
+@pytest.mark.lean
+@lean
+def test_plain_arithmetic_base_case_reads_arithmetic():
+    fx = json.loads((PROOFS / "demo_consecutive_fixed.json").read_text())
+    r = run(ProofSpec(**fx["spec"]))
+    assert r.steps[0].reason == "Arithmetic."
+    assert r.steps[0].status == "verified"

@@ -95,7 +95,7 @@ macro "margin_core" : tactic => `(tactic| first
 
 macro "margin_defn" : tactic => `(tactic| ((try intros); first
   | (assumption; trace "MARGIN:definition")
-  | (apply_assumption <;> omega; done; trace "MARGIN:definition")))
+  | (apply_assumption only [*] <;> omega; done; trace "MARGIN:definition")))
 
 macro "margin_auto" : tactic => `(tactic| ((try intros); (try subst_vars); (try casesm* _ ∧ _); first
   | margin_core
@@ -685,6 +685,7 @@ class _Check:
         self.runs = _Runs(spec.binders)
         self.usable: dict[int, str] = {}
         self.by_definition: dict[int, bool] = {}  # closed by applying one of the question's own facts
+        self.binder_facts = any(not _PLAIN_TYPE.match(t) for _, t in _binder_groups(spec.binders))
 
     # -------------------------------------------- helpers
     def hyps(self, before: int | None, exclude=(), oriented=True) -> list[tuple[str, str]]:
@@ -748,7 +749,9 @@ class _Check:
             if all(o.ok for o in outs):
                 passed.append(i)
                 tacs = [t for o in outs for t in o.tactics]
-                self.by_definition[i] = "definition" in tacs and "hypothesis" not in tacs
+                # "uses the definition" only if the question has a fact to use (not for plain arithmetic)
+                self.by_definition[i] = ("definition" in tacs and "hypothesis" not in tacs
+                                         and self.binder_facts)
                 self.detail[i].tactic = _Outcome(tactics=["hypothesis" if t == "definition" else t
                                                           for t in tacs]).tactic
             elif any(o.failed for o in outs):
