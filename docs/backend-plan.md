@@ -151,7 +151,10 @@ Deterministic code. No model calls.
    "Algebra: both sides expand to the same thing."; omega → "Integer arithmetic."; linarith/nlinarith →
    "Follows from the lines above by combining inequalities."; hypothesis → "Uses an earlier line, and its
    conditions hold."; log → "Log rules."; with `depends_on` → the "rests on line K" sentence.
-   false → "This does not hold: <counterexample>." missing_condition → "This only holds when <passes_with>.
+   false → "This does not hold: at <case>, <expression> is <a> but <expression> is <b>." naming the first
+   failing link of the line, plus "For every <var> we tried, <expression> is exactly <amount> more/less than
+   <expression>." when the difference is a constant or a multiple of the variable (`checker.NamedFailure`);
+   otherwise "This does not hold: <counterexample>." missing_condition → "This only holds when <passes_with>.
    For example it fails at <counterexample>." not_justified → "We could not confirm this follows from the
    lines above. Add a step explaining why." assumption → "This is your assumption. It is taken as given."
    note → "No claim to check on this line." unreadable → "This line could not be read."
