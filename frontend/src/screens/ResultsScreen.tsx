@@ -126,7 +126,6 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
     <ResultsContext.Provider value={actions}>
       <section className="screen stack results-screen" aria-labelledby="results-title">
         <header className="stack-tight">
-          <p className="results-kicker">Your proof, checked line by line</p>
           <h1 id="results-title" className="screen-title line-text results-title">
             {session.title || session.claim || 'Your proof'}
           </h1>
@@ -161,12 +160,12 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
         )}
 
         <div className="results-toolbar">
-          <button type="button" className="btn btn-small" onClick={startEdit}>
+          <button type="button" className="btn btn-primary" onClick={startEdit}>
             ✎ Edit and re-check
           </button>
           <button
             type="button"
-            className="btn btn-small"
+            className="btn"
             onClick={() => void doRefresh()}
             disabled={refreshing}
             title="Pick up an answer from your TA"

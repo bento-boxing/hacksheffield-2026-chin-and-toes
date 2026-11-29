@@ -82,7 +82,7 @@ export default function HintLadder({ session, step, onSession }: HintLadderProps
       </div>
       {shown === 0 && !firstHintLoading && (
         <p className="hint-ladder-intro small muted">
-          Hints help you think: each one points a little closer, but none of them gives you the corrected line.
+          Feeling stuck?
         </p>
       )}
 

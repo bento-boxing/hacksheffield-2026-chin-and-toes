@@ -97,7 +97,7 @@ def _local_reason_for(
         text = f"This only holds when {pretty_condition(passes_with or '')}."
         return text + (f" For example it fails at {counterexample}." if counterexample else "")
     return {
-        "not_justified": "We could not confirm this follows from the lines above. Add a step explaining why.",
+        "not_justified": "We could not confirm this follows from the lines above.",
         "assumption": "This is your assumption. It is taken as given.",
         "note": "No claim to check on this line.",
         "unreadable": "This line could not be read.",
