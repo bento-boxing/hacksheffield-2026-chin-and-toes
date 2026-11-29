@@ -484,3 +484,12 @@ def test_progress_is_in_the_session_while_running(client, sup, parts):
         gate.set()
     sup.wait(sid, timeout=20)
     assert client.get(f"/sessions/{sid}").json()["progress"] is None
+
+
+def test_the_budget_clock_stops_when_the_run_stops(client, sup):
+    """Found in rehearsal: a finished proof showed "9 min 25 s of 10 min" because the clock kept running."""
+    sid = checked(client, sup)["session_id"]
+    first = client.get(f"/sessions/{sid}").json()["budget"]["seconds_used"]
+    time.sleep(0.4)
+    assert client.get(f"/sessions/{sid}").json()["budget"]["seconds_used"] == first
+    assert store.load(sid).budget.ended_at is not None

@@ -68,9 +68,13 @@ class Budget(BaseModel):
     actions_max: int = 12
     seconds_max: float = 600.0
     started_at: float | None = None  # time.time() when the current run started
+    ended_at: float | None = None  # time.time() when it stopped; None while it is going
 
     def seconds_used(self) -> float:
-        return 0.0 if self.started_at is None else max(0.0, time.time() - self.started_at)
+        """Wall-clock seconds of the current run: counting while it goes, fixed once it has stopped."""
+        if self.started_at is None:
+            return 0.0
+        return max(0.0, (self.ended_at if self.ended_at is not None else time.time()) - self.started_at)
 
     def public(self) -> dict:
         return {

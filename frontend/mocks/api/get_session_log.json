@@ -249,9 +249,9 @@
       "run": 1,
       "turn": null,
       "by": "student",
-      "observed": "escalation e-8c7efd30 opened, draft reviewed",
+      "observed": "question about line 5 ready",
       "decision": "send",
-      "why": "the student has seen the draft: hand it to their mail app",
+      "why": "the student pressed Confirm send",
       "agent": "escalation",
       "action": "handoff(draft)",
       "outcome": "ok",
@@ -263,7 +263,7 @@
       "critic_rejections": 0,
       "cache_hits": 0,
       "lean_runs": 0,
-      "message": "mailto link and .eml made"
+      "message": "in the TA's inbox"
     },
     {
       "seq": 13,

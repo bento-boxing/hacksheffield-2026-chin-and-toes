@@ -2,7 +2,7 @@
 // agent.action → outcome; student and TA actions are marked as human-in-the-loop.
 import type { LogEntry } from '../../api/types.ts'
 import { formatSeconds, plural } from '../../lib/format.ts'
-import { BY_LABEL, OUTCOME_LOOK, SOURCE_LABEL } from './labels.ts'
+import { BY_LABEL, OUTCOME_LOOK, SOURCE_LABEL, agentTitle, decisionLabel, isShown } from './labels.ts'
 
 function clock(iso: string): string {
   const t = Date.parse(iso)
@@ -49,20 +49,15 @@ function Entry({ e }: { e: LogEntry }) {
           </p>
         )}
         <p className="obs-decision">
-          <span className="obs-key">Decision</span> <strong className="obs-decision-name">{e.decision}</strong>
+          <span className="obs-key">Decision</span>{' '}
+          <strong className="obs-decision-name">{decisionLabel(e.decision)}</strong>
           {e.why && <span className="obs-why"> because {e.why}</span>}
         </p>
-        <p className="obs-action">
-          <span className="obs-key">Ran</span>{' '}
-          {e.agent ? (
-            <code className="obs-call">
-              {e.agent}
-              {e.action ? `.${e.action}` : ''}
-            </code>
-          ) : (
-            <span className="faint">no agent needed</span>
-          )}
-        </p>
+        {e.agent && (
+          <p className="obs-action">
+            <span className="obs-key">Ran</span> {agentTitle(e.agent)}
+          </p>
+        )}
 
         <div className="obs-result row">
           <span className={`obs-outcome obs-outcome-${e.outcome}`}>
@@ -84,7 +79,7 @@ function Entry({ e }: { e: LogEntry }) {
 
 export default function Timeline({ entries }: { entries: LogEntry[] }) {
   const runs = new Map<number, LogEntry[]>()
-  for (const e of [...entries].sort((a, b) => a.seq - b.seq)) {
+  for (const e of [...entries].filter(isShown).sort((a, b) => a.seq - b.seq)) {
     const list = runs.get(e.run) ?? []
     list.push(e)
     runs.set(e.run, list)
