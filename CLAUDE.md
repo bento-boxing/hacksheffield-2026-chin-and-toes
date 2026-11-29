@@ -30,7 +30,8 @@ What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract
   checkpoints enforced in code, run log, memory, server-sent progress events. 17 endpoints.
 - `frontend/mocks/api/`: one mock per API response, **generated from the real backend** by
   `backend/tools/make_mocks.py`. The frontend builds from these and `docs/api.md`.
-- `frontend/`: still only the placeholder page.
+- `frontend/`: still only the placeholder page. **Frontend work starts from `frontend/CLAUDE.md`**: the
+  handoff, with the flow, the mock for each step, the types and the rules the UI must follow.
 
 The demo proof is `backend/fixtures/transcriptions/demo_q1iii_tidy.json` (8 lines). Through the real API it
 gives: line 5 "only holds when n ≥ 3", counterexample at n = 2; line 6 a valid step that rests on line 5; the
