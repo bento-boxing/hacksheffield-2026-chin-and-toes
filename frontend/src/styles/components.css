@@ -27,13 +27,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-family: var(--font-math);
+  font-family: var(--font-sans);
   font-size: var(--text-xl);
-  font-style: italic;
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-normal);
   color: var(--color-header-text);
   text-decoration: none;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.01em;
+}
+.logo-strong {
+  font-weight: var(--weight-bold);
 }
 .logo:hover {
   color: var(--brand-frost);

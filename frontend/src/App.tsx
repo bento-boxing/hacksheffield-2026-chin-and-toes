@@ -98,7 +98,9 @@ function Shell() {
         <header className="app-header">
           <a className="logo" href={href(paths.start())} aria-label="Proofread: start">
             <LogoMark />
-            Proofread
+            <span>
+              <span className="logo-strong">Proof</span>read
+            </span>
           </a>
           <nav className="app-nav">
             {lastSessionId && (
