@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/client.ts'
 import { subscribeProgress } from '../api/events.ts'
 import { GENERIC_ERROR } from '../api/http.ts'
 import { RUNNING_STATES, type Escalation, type ProgressEvent, type Session } from '../api/types.ts'
+import { createBudgetRefresher, mergeBudget } from '../lib/budget.ts'
 
 export interface SessionHandle {
   session: Session | null
@@ -94,12 +95,22 @@ export function useSession(id: string): SessionHandle {
     })
   }, [])
 
-  // Follow progress while an agent run is going.
+  // Follow progress while an agent run is going. The events carry no budget: when one may mean a new agent
+  // action, GET the session again (one GET per burst) and take its `budget` (lib/budget.ts).
   const running = session !== null && RUNNING_STATES.includes(session.state)
   const sessionId = session?.session_id ?? null
   useEffect(() => {
     if (!running || !sessionId) return
     const seen = new Set<number>()
+    const budget = createBudgetRefresher(
+      async () => {
+        const v = version.current
+        const s = await api.getSession(sessionId)
+        if (v !== version.current) throw new Error('a newer response replaced the session')
+        return s
+      },
+      (s) => setSession((cur) => mergeBudget(cur, s)),
+    )
     const unsubscribe = subscribeProgress(
       sessionId,
       (ev) => {
@@ -109,12 +120,17 @@ export function useSession(id: string): SessionHandle {
         const first = seen.size === 1
         setEvents((list) => (first ? [ev] : [...list, ev]))
         setSession((s) => (s && RUNNING_STATES.includes(ev.state) ? { ...s, state: ev.state, progress: ev } : s))
+        budget.onEvent(ev)
       },
       () => {
+        budget.stop()
         void refresh()
       },
     )
-    return unsubscribe
+    return () => {
+      budget.stop()
+      unsubscribe()
+    }
   }, [running, sessionId, refresh])
 
   const latest = events.length > 0 ? events[events.length - 1] : (session?.progress ?? null)

@@ -1,7 +1,8 @@
 // Shown while state is reading / formalising / checking. SessionRoute subscribes and switches screens;
 // this only renders the session and the events of the current run.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AgentName, ProgressEvent, Session, SessionState } from '../api/types.ts'
+import { clockSeconds, reanchorClock, startClock } from '../lib/budget.ts'
 import { formatSeconds } from '../lib/format.ts'
 import '../styles/progress.css'
 
@@ -270,11 +271,38 @@ function Meter({ label, value, max, text }: { label: string; value: number; max:
   )
 }
 
+/**
+ * The run's seconds, ticking every second. `used` is the budget's seconds_used as of the last GET; it counts on
+ * locally from when that value arrived (capped at `max`). useSession GETs the session again on each new action:
+ * the next tick re-anchors on the newer value, so time is never counted twice and never steps back
+ * (lib/budget.ts).
+ */
+function useRunSeconds(used: number, max: number): number {
+  const [tick, setTick] = useState(() => {
+    const now = Date.now()
+    return { clock: startClock(used, now), now }
+  })
+  const latest = useRef({ used, at: tick.now })
+  useEffect(() => {
+    if (latest.current.used !== used) latest.current = { used, at: Date.now() }
+  }, [used])
+  useEffect(() => {
+    const t = setInterval(() => {
+      const now = Date.now()
+      const l = latest.current
+      setTick(({ clock }) => ({
+        clock: l.used === clock.used ? clock : reanchorClock(clock, l.used, l.at, now, max),
+        now,
+      }))
+    }, 1000)
+    return () => clearInterval(t)
+  }, [max])
+  return clockSeconds(tick.clock, tick.now, max)
+}
+
 function Budget({ session }: { session: Session }) {
-  const { start, now } = useClock()
   const b = session.budget
-  // seconds_used is as of the last GET; count on locally while the run goes (capped at the max).
-  const seconds = Math.min(b.seconds_max, b.seconds_used + (now - start) / 1000)
+  const seconds = useRunSeconds(b.seconds_used, b.seconds_max)
   return (
     <section className="card progress-budget stack-tight" aria-labelledby="budget-title">
       <h2 id="budget-title" className="progress-h2">
@@ -339,7 +367,7 @@ export default function ProgressScreen({ session, events }: ProgressScreenProps)
           </h2>
           <Timeline items={items} headline={title} />
         </section>
-        <Budget key={`${session.budget.seconds_used}:${session.budget.actions_used}`} session={session} />
+        <Budget session={session} />
       </div>
     </section>
   )

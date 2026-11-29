@@ -135,7 +135,22 @@ function tick() {
   if (latest) {
     state.session.state = latest.ev.state
     state.session.progress = latest.ev
-    save()
+  }
+  state.session.budget = runBudget(state.session.budget, passed, elapsed)
+  save()
+}
+
+/** Agents whose `start` is one of the supervisor's charged actions: read, formalise / golden / reformalise, check. */
+const CHARGED_AGENTS: ProgressEvent['agent'][] = ['vision', 'lean', 'checker']
+
+/** The budget as the backend reports it mid-run: every run starts at 0; one action per charged start so far, and
+ *  the run's wall clock. */
+function runBudget(budget: Session['budget'], passed: MockRun['events'], elapsedMs: number): Session['budget'] {
+  const actions = passed.filter((e) => e.ev.phase === 'start' && CHARGED_AGENTS.includes(e.ev.agent)).length
+  return {
+    ...budget,
+    actions_used: Math.min(budget.actions_max, actions),
+    seconds_used: Math.round(Math.min(budget.seconds_max, elapsedMs / 1000) * 10) / 10,
   }
 }
 
