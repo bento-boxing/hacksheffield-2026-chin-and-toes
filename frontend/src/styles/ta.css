@@ -427,6 +427,20 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
 }
+/* A reply is the main action for a stuck student: that panel goes first. */
+.ta-decide-keep-first .ta-decide-deny {
+  order: -1;
+}
+.input-invalid,
+.input-invalid:focus {
+  border-color: var(--color-error);
+  box-shadow: 0 0 0 3px var(--color-error-soft);
+}
+.field-error {
+  color: var(--color-error);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
 .ta-decide-panel {
   display: flex;
   flex-direction: column;

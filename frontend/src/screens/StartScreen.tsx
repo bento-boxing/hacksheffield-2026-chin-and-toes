@@ -83,14 +83,6 @@ export default function StartScreen() {
           margin reads your working and checks each line with Lean, a proof checker. When a line doesn't hold, it
           tells you where and gives you hints, never the answer.
         </p>
-        <ul className="start-promises">
-          <li>
-            <span aria-hidden="true">⌂</span> Runs offline on this laptop: your coursework never leaves it.
-          </li>
-          <li>
-            <span aria-hidden="true">✓</span> You confirm every line before anything is checked.
-          </li>
-        </ul>
         {last && (
           <p>
             <a className="start-continue" href={href(paths.session(last))}>
@@ -124,7 +116,7 @@ export default function StartScreen() {
           ) : (
             <label className="field">
               Your proof
-              <span className="field-hint">One line of working per line. Blank lines are ignored.</span>
+              <span className="field-hint">One line of working per line.</span>
               <textarea
                 className="input line-text start-lines"
                 value={typed}
@@ -141,7 +133,7 @@ export default function StartScreen() {
 
         <fieldset className="start-question stack">
           <legend>
-            The question <span className="faint small">(optional, but it helps)</span>
+            The question <span className="faint small">(optional)</span>
           </legend>
           <p className="small muted">
             Don't have it to hand?{' '}
@@ -152,7 +144,6 @@ export default function StartScreen() {
           </p>
           <label className="field">
             Definitions
-            <span className="field-hint">What the question gives you, e.g. a recurrence.</span>
             <textarea
               className="input line-text"
               rows={2}
@@ -174,7 +165,6 @@ export default function StartScreen() {
           </label>
           <label className="field">
             Title
-            <span className="field-hint">So you can find it again. Defaults to the claim.</span>
             <input
               className="input"
               value={title}

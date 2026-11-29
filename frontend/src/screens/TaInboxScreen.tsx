@@ -52,7 +52,7 @@ function InboxRow({ item }: { item: TaInboxItem }) {
         </div>
       </div>
       <div className="ta-inbox-side">
-        <TaStatusChip status={item.status} />
+        <TaStatusChip status={item.status} trigger={item.trigger} />
         {when && (
           <time className="faint small" dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString()}>
             {when}
@@ -124,7 +124,6 @@ export default function TaInboxScreen() {
         <div className="stack-tight">
           <h1 className="screen-title">TA inbox</h1>
           <p className="muted">
-            Lines students asked you about.{' '}
             {items !== null && (waiting === 0 ? 'Nothing is waiting for you.' : `${waiting} waiting for a reply.`)}
           </p>
         </div>

@@ -93,7 +93,7 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
     ? `Line ${e.step}: waiting to send`
     : unsent
       ? `Ask your TA about line ${e.step}`
-      : `Line ${e.step}: ${ESCALATION_LABEL[e.status]}`
+      : `Line ${e.step}: ${e.status === 'denied' && e.trigger !== 'student_dispute' ? 'Your TA replied' : ESCALATION_LABEL[e.status]}`
   const verdict = step ? statusInfo(step).label : null
   // An approval without a note arrives with the default note (or none, once the note is optional): no quote then.
   const approveNote = e.ta_note && e.ta_note.trim() !== DEFAULT_APPROVE_NOTE ? e.ta_note : null
@@ -153,16 +153,11 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
         </dl>
       )}
 
-      {e.student_message ? (
+      {e.student_message && (
         <div className="escalation-message">
           <span className="escalation-message-label">Why you think it's right</span>
           <p>{e.student_message}</p>
         </div>
-      ) : (
-        unsent &&
-        e.trigger === 'hints_exhausted' && (
-          <p className="small muted">Your TA also sees that you were still stuck after all three hints.</p>
-        )
       )}
 
       {queued && (
@@ -189,11 +184,9 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
               {sendAction.busy && <Spinner size="small" />}
               Confirm send
             </button>
-            <span className="small muted">
-              {connectivity.online
-                ? "Sends this line and your reason to your TA's inbox in margin."
-                : "You're offline: it will wait on this laptop and go to your TA when you're back online."}
-            </span>
+            {!connectivity.online && (
+              <span className="small muted">You're offline: it will be sent when you're back online.</span>
+            )}
           </div>
         </div>
       )}
@@ -201,9 +194,8 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
       {e.status === 'sent' && (
         <div className="stack-tight">
           <p className="escalation-sent-note" role={justSent ? 'status' : undefined}>
-            Sent to your TA. You'll see their answer here.
+            Sent to your TA.
           </p>
-          <p className="small muted">Press Refresh to check for an answer.</p>
         </div>
       )}
 
@@ -220,7 +212,7 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
       {e.status === 'denied' && (
         <div className="escalation-denied">
           <p>
-            <strong>Your TA looked at this line and thinks the verdict is right</strong>
+            <strong>{e.trigger === 'student_dispute' ? 'Your TA rejected the dispute' : 'Your TA replied'}</strong>
             {e.ta_note ? ': ' : '.'}
             {e.ta_note && <q className="escalation-ta-note">{e.ta_note}</q>}
           </p>
@@ -235,7 +227,6 @@ export default function EscalationCard({ session, escalation, onEscalation }: Es
               </div>
             </div>
           )}
-          <p className="small muted">The line and its hints are still there for you to work on.</p>
         </div>
       )}
 
