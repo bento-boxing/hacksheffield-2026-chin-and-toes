@@ -52,6 +52,7 @@ SETTINGS: dict[str, dict] = {
     "glm_text_w1200": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "width": 1200,
                        "max_height": 2000},
     "glm_final": {"model": "glm-ocr"},  # its MODELS entry
+    "glm_final_noctx": {"model": "glm-ocr", "use_context": False},  # flags without the question's context
     # qwen3.5:4b
     "q35_unicode": {"model": "qwen3.5:4b", "prompt": "unicode", "prefill": False},
     "q35_unicode_prefill": {"model": "qwen3.5:4b", "prompt": "unicode", "prefill": True},
@@ -138,7 +139,11 @@ def pages(fid: str) -> list[Path]:
 
 
 def evaluate(fid: str, **settings) -> dict:
-    ref = json.loads((FIXTURES / f"{fid}.json").read_text(encoding="utf-8"))["lines"]
+    fx = json.loads((FIXTURES / f"{fid}.json").read_text(encoding="utf-8"))
+    ref = fx["lines"]
+    settings = dict(settings)
+    if settings.pop("use_context", True):  # the question's definitions and claim, as the app would know them
+        settings["context"] = f"{fx.get('context', '')}\n{fx.get('claim', '')}"
     calls: list[llm.LLMReply] = []
     listener = lambda role, model, reply: calls.append(reply)  # noqa: E731
     llm.listeners.append(listener)
