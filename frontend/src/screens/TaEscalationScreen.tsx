@@ -1,4 +1,5 @@
-// One escalated line in full (Lean detail allowed HERE ONLY) + override with a note.
+// One escalated line in full (Lean detail allowed HERE ONLY) + the TA's decision: approve (optional note) or deny
+// (a required reason and an optional hint).
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import type { TaEscalationDetail, TaStepView } from '../api/types.ts'
@@ -10,7 +11,7 @@ import { prettyMath, relativeTime } from '../lib/format.ts'
 import { href, paths } from '../router.ts'
 import { STALE_EXPLANATION, TRIGGER_LABEL } from './ta/labels.ts'
 import TaLeanDetail from './ta/TaLeanDetail.tsx'
-import TaOverrideForm from './ta/TaOverrideForm.tsx'
+import TaDecisionForm, { type TaDecision } from './ta/TaDecisionForm.tsx'
 import TaProofSteps from './ta/TaProofSteps.tsx'
 import { TaRoleBar, TaStatusChip } from './ta/TaRoleBar.tsx'
 import '../styles/ta.css'
@@ -72,9 +73,9 @@ function LineEvidence({ view, label }: { view: TaStepView; label: string }) {
 
 export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
   const [detail, setDetail] = useState<TaEscalationDetail | null>(null)
-  /** The detail as loaded before the TA accepted it here: keeps the verdict and hints the student saw. */
+  /** The detail as loaded before the TA approved it here: keeps the verdict and hints the student saw. */
   const [before, setBefore] = useState<TaEscalationDetail | null>(null)
-  const [justResolved, setJustResolved] = useState(false)
+  const [justDecided, setJustDecided] = useState(false)
   const load = useAsyncAction()
   const { run } = load
 
@@ -83,7 +84,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
       const d = await api.taEscalation(eid)
       setDetail(d)
       setBefore(null)
-      setJustResolved(false)
+      setJustDecided(false)
     })
   }, [eid, run])
 
@@ -91,10 +92,10 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
     reload()
   }, [reload])
 
-  const onResolved = (d: TaEscalationDetail) => {
-    setBefore(detail)
+  const onDecided = (d: TaEscalationDetail, decision: TaDecision) => {
+    setBefore(decision === 'approve' ? detail : null)
     setDetail(d)
-    setJustResolved(true)
+    setJustDecided(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -130,8 +131,10 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
   const evidence = before?.view ?? detail.view
   const hintsSeen = before?.view.hints_revealed ?? detail.view.hints_revealed
   const resolved = esc.status === 'resolved'
-  // A failed reload (e.g. 409: the student re-checked) means the loaded copy is out of date: no override.
-  const canOverride = esc.status === 'sent' && !load.error
+  const denied = esc.status === 'denied'
+  // A failed reload (e.g. 409: the student re-checked) means the loaded copy is out of date: no decision.
+  const canDecide = esc.status === 'sent' && !load.error
+  const reason = esc.student_message.trim()
   const when = relativeTime(esc.updated_at)
 
   return (
@@ -157,10 +160,29 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
       {resolved && (
         <div className="card ta-resolved stack-tight" role="status">
           <p className="ta-resolved-title">
-            <span aria-hidden="true">✓</span> {justResolved ? 'You accepted this line' : 'This line was accepted'}
+            <span aria-hidden="true">✓</span> {justDecided ? 'You approved this line' : 'This line was approved'}
           </p>
           {esc.ta_note && <blockquote className="ta-note">{esc.ta_note}</blockquote>}
           <p className="muted small">The student will see this when they refresh.</p>
+        </div>
+      )}
+
+      {denied && (
+        <div className="card ta-denied stack-tight" role="status">
+          <p className="ta-denied-title">
+            <span aria-hidden="true">!</span>{' '}
+            {justDecided ? 'You denied this: the verdict stands' : 'Denied: the verdict stands'}
+          </p>
+          {esc.ta_note && <blockquote className="ta-note ta-note-denied">{esc.ta_note}</blockquote>}
+          {esc.ta_hint && (
+            <>
+              <p className="ta-label">Something to think about</p>
+              <blockquote className="ta-note ta-note-hint">{esc.ta_hint}</blockquote>
+            </>
+          )}
+          <p className="muted small">
+            The line keeps margin's verdict and its hints. The student will see your note when they refresh.
+          </p>
         </div>
       )}
 
@@ -191,25 +213,24 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
           <span className="spacer" />
           <span className="ta-trigger">{TRIGGER_LABEL[esc.trigger]}</span>
         </div>
-        {esc.student_message.trim() ? (
-          <blockquote className="ta-student-message">{esc.student_message}</blockquote>
+        {reason ? (
+          <>
+            <p className="ta-frame">The student thinks this line is right because:</p>
+            <blockquote className="ta-student-message">{reason}</blockquote>
+          </>
+        ) : esc.trigger === 'hints_exhausted' ? (
+          <p className="ta-frame">The student was stuck after all 3 hints.</p>
         ) : (
-          <p className="muted small">No message from the student.</p>
-        )}
-        {esc.draft && (
-          <details className="ta-email">
-            <summary>The email they sent{esc.draft.subject ? `: “${esc.draft.subject}”` : ''}</summary>
-            <pre className="ta-email-body">{esc.draft.body}</pre>
-          </details>
+          <p className="ta-frame">margin could not settle this line on its own.</p>
         )}
       </div>
 
-      <LineEvidence view={evidence} label={before ? 'What margin said (before you accepted it)' : 'What margin said'} />
+      <LineEvidence view={evidence} label={before ? 'What margin said (before you approved it)' : 'What margin said'} />
 
       <div className="card stack-tight">
         <h2 className="ta-section-title">Hints the student saw</h2>
         {hintsSeen.length === 0 ? (
-          <p className="muted small">{resolved ? 'None shown now: accepting a line clears its hints.' : 'None.'}</p>
+          <p className="muted small">{resolved ? 'None shown now: approving a line clears its hints.' : 'None.'}</p>
         ) : (
           <ol className="ta-hints">
             {hintsSeen.map((h, i) => (
@@ -226,9 +247,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
         <TaProofSteps steps={detail.steps} highlight={detail.view.step} />
       </div>
 
-      {canOverride && (
-        <TaOverrideForm eid={eid} step={detail.view.step} onResolved={onResolved} onReload={reload} />
-      )}
+      {canDecide && <TaDecisionForm eid={eid} step={detail.view.step} onDecided={onDecided} onReload={reload} />}
 
       <BackLink />
     </section>

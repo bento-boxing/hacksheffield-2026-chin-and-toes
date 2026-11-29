@@ -111,15 +111,18 @@ export const ESCALATION_TRIGGERS: readonly EscalationTrigger[] = [
   'not_justified_after_retries',
 ]
 
-export type EscalationStatus = 'offered' | 'opened' | 'sent' | 'resolved' | 'stale'
+// 'denied' is PROPOSED (docs/api.md, POST /ta/escalations/{eid}/deny): not in the backend or the mocks yet.
+export type EscalationStatus = 'offered' | 'opened' | 'sent' | 'resolved' | 'denied' | 'stale'
 export const ESCALATION_STATUSES: readonly EscalationStatus[] = [
   'offered',
   'opened',
   'sent',
   'resolved',
+  'denied',
   'stale',
 ]
 
+/** Still returned by the backend; unused by the frontend (no email: everything stays in margin). */
 export interface EscalationDraft {
   subject: string
   body: string
@@ -132,20 +135,16 @@ export interface Escalation {
   trigger: EscalationTrigger
   status: EscalationStatus
   student_message: string
-  draft: EscalationDraft | null // null until opened
+  // draft, to, mailto, eml: still returned by the backend, UNUSED by the frontend (no email anywhere).
+  draft: EscalationDraft | null
   to: string
-  mailto: string | null // set by send
-  eml: string | null // set by send
-  ta_note: string | null
+  mailto: string | null
+  eml: string | null
+  ta_note: string | null // the TA's note, once approved (resolved) or denied
+  /** PROPOSED (docs/api.md): the TA's optional hint when denying. Absent from current backend responses. */
+  ta_hint?: string | null
   created_at: string
   updated_at: string
-}
-
-/** PUT /sessions/{id}/escalations/{eid}: all fields optional. */
-export interface EscalationEdit {
-  subject?: string
-  body?: string
-  to?: string
 }
 
 export interface Budget {

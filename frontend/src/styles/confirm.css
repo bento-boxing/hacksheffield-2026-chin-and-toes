@@ -30,9 +30,14 @@
   font-size: var(--text-xs);
 }
 
-.confirm-flag-summary {
-  color: var(--color-warning);
+.confirm-summary {
   font-weight: var(--weight-medium);
+}
+.confirm-summary-red {
+  color: var(--color-error);
+}
+.confirm-summary-amber {
+  color: var(--color-warning);
 }
 
 .confirm-lines {
@@ -54,20 +59,20 @@
   border-radius: var(--radius-md);
   transition: border-color var(--duration) var(--ease);
 }
-.confirm-line.is-flagged {
+/* Red: the reader could not make sense of the line; it blocks the check until typed. */
+.confirm-line.is-red {
+  border-color: var(--status-false-border);
+  border-left-color: var(--color-error);
+  background: var(--color-error-soft);
+}
+/* Amber: the reader flagged the line; a look is asked for, nothing is blocked. */
+.confirm-line.is-amber {
   border-color: var(--color-flag-border);
   background: var(--color-flag-bg);
 }
-.confirm-line.is-unreadable {
-  background: var(--color-surface-sunken);
-  border-left-style: dashed;
-  border-left-color: var(--status-unreadable-border);
-}
-.confirm-line.is-unreadable .confirm-input {
-  color: var(--color-text-faint);
-  background: var(--color-surface-sunken);
-  text-decoration: line-through;
-  text-decoration-color: var(--color-text-faint);
+/* Checked: a red or amber line the student has edited or accepted. */
+.confirm-line.is-checked {
+  border-left-color: var(--color-border-strong);
 }
 
 .confirm-number {
@@ -83,9 +88,13 @@
   color: var(--color-text-muted);
   font-weight: var(--weight-bold);
 }
-.confirm-line.is-flagged .confirm-number {
+.confirm-line.is-amber .confirm-number {
   background: var(--color-flag-border);
   color: var(--color-text);
+}
+.confirm-line.is-red .confirm-number {
+  background: var(--color-error);
+  color: var(--color-surface);
 }
 
 .confirm-main {
@@ -104,16 +113,41 @@ textarea.confirm-input {
 .confirm-input.is-empty {
   border-style: dashed;
 }
+.confirm-line.is-red .confirm-input {
+  border-color: var(--color-error);
+}
 
 .confirm-callout {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: 4px solid;
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+.confirm-callout-red {
+  border-left-color: var(--color-error);
+}
+.confirm-callout-red strong {
+  color: var(--color-error);
+}
+.confirm-callout-amber {
+  border-left-color: var(--color-flag-border);
+}
+.confirm-callout-amber strong {
+  color: var(--color-warning);
+}
+.confirm-icon {
+  font-weight: var(--weight-bold);
+}
+.confirm-reader-note {
+  color: var(--color-text-muted);
 }
 
-.confirm-unreadable-note {
-  color: var(--status-unreadable-fg);
+.confirm-checked {
+  color: var(--color-text-muted);
 }
 
 .confirm-tools {
@@ -121,18 +155,6 @@ textarea.confirm-input {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
-}
-.confirm-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-.confirm-toggle input {
-  width: 1.1rem;
-  height: 1.1rem;
 }
 
 .icon-btn {
@@ -175,6 +197,25 @@ textarea.confirm-input {
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--color-border);
 }
-.confirm-actions p {
+.confirm-actions > p,
+.confirm-blocked {
   flex-basis: 100%;
+}
+
+.confirm-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.confirm-blocked-title {
+  color: var(--color-error);
+  font-weight: var(--weight-medium);
+}
+.confirm-blockers {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }

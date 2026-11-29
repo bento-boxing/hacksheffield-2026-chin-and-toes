@@ -45,8 +45,6 @@ const DEMO = load<Session>('get_session_done')
 const DEMO_ID = DEMO.session_id
 const DEMO_STEP5 = DEMO.result!.steps[4].student_line
 const FIXED_LINES = load<Session>('get_session_fixed').lines.map((l) => l.text)
-const OPEN = load<Escalation>('post_escalation_open')
-const SENT = load<Escalation>('post_escalation_send')
 const STATIC_TA = load<TaEscalationDetail>('get_ta_escalation')
 
 // ---------------------------------------------------------------- state
@@ -62,6 +60,10 @@ interface MockState {
   run: MockRun | null
   /** The TA accepted the static inbox item (TA flow without a student session). */
   staticOverride: string | null
+  /** The TA denied the static inbox item (proposed deny endpoint), with this note. */
+  staticDeny?: string | null
+  /** ...and this optional hint. */
+  staticDenyHint?: string | null
 }
 
 const STORE_KEY = 'margin.mock.v1'
@@ -97,6 +99,8 @@ const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 const RUNNING: SessionState[] = ['reading', 'formalising', 'checking']
 const OPEN_STATUSES = ['offered', 'opened', 'sent']
+/** Statuses the TA inbox lists (denied is the PROPOSED deny endpoint's outcome). */
+const INBOX_STATUSES = ['sent', 'resolved', 'denied', 'stale']
 
 /** Identity fields carried from the current session into a mock file's session. */
 function carry(target: Session, from: Session): Session {
@@ -265,57 +269,22 @@ function offer(s: Session, template: Escalation, n: number, patch: Partial<Escal
     mailto: null,
     eml: null,
     ta_note: null,
+    ta_hint: null,
     created_at: at,
     updated_at: at,
     ...patch,
   }
 }
 
-function synthDraft(s: Session, e: Escalation): { subject: string; body: string } {
-  const step = s.result?.steps.find((x) => x.step === e.step)
-  const lines = s.lines.map((l) => `  ${l.n === e.step ? '→' : ' '} ${l.n}. ${l.text}`).join('\n')
-  const why =
-    e.trigger === 'student_dispute'
-      ? `I think this line is right: ${e.student_message}`
-      : "I've worked through margin's hints for this line and I'm still stuck."
-  return {
-    subject: `Question about line ${e.step} of my proof`,
-    body:
-      `Hi,\n\nI'm working on a proof of ${s.claim}, where ${s.context}.\n\n` +
-      `I checked my proof with margin, a tool that checks proofs line by line, and I'd like your opinion on line ${e.step}:\n\n` +
-      `    ${step?.student_line ?? ''}\n\nWhat margin said:\n- It read the line as: ${step?.readback ?? ''}\n` +
-      `- Its verdict: ${step?.reason ?? ''}\n\n${why}\n\n` +
-      `Could you point me in the right direction on line ${e.step}? I'd rather not have the full answer, just where I'm going wrong.\n\n` +
-      `My working as I wrote it, line ${e.step} marked:\n${lines}\n\nThanks`,
-  }
-}
-
-function buildEml(e: Escalation): string {
-  const d = e.draft ?? { subject: '', body: '' }
-  return [
-    `To: ${e.to}`,
-    `Subject: ${d.subject}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset="utf-8"',
-    'Content-Transfer-Encoding: 8bit',
-    '',
-    d.body,
-    '',
-  ].join('\n')
-}
-
-function buildMailto(e: Escalation): string {
-  const d = e.draft ?? { subject: '', body: '' }
-  const body = d.body.replace(/\r?\n/g, '\r\n')
-  return `mailto:${encodeURIComponent(e.to)}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(body)}`
-}
-
-const EMAIL = /^([^<>]*<\s*[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+\s*>|[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)$/
-
 function provedUnder(steps: Step[]): string[] {
   const out: string[] = []
   for (const s of steps) if (s.status === 'missing_condition' && s.passes_with && !out.includes(s.passes_with)) out.push(s.passes_with)
   return out
+}
+
+/** The accepted line's reason. PROPOSED (docs/api.md): the override note is optional. */
+function acceptedReason(note: string): string {
+  return note ? `Accepted by your TA: ${note}` : 'Accepted by your TA.'
 }
 
 /** The TA accepts line n (what the backend does on override). */
@@ -335,12 +304,26 @@ function acceptLine(s: Session, n: number, note: string) {
   }
   const step = stepOf(s, n)
   step.status = 'verified'
-  step.reason = `Accepted by your TA: ${note}`
+  step.reason = acceptedReason(note)
   step.hints = []
   step.counterexample = null
   step.passes_with = null
   step.depends_on = []
   if (s.result) s.result.proved_under = provedUnder(s.result.steps)
+}
+
+/** The 409s shared by override and deny: only a sent escalation, on the proof as checked, can be decided. */
+function decidable(s: Session, e: Escalation) {
+  if (e.status === 'offered' || e.status === 'opened') throw new ApiError(409, 'The student has not sent this yet.')
+  if (e.status === 'resolved') throw new ApiError(409, 'This line has already been accepted.')
+  if (e.status === 'denied') throw new ApiError(409, 'You have already answered this question.')
+  if (e.status === 'stale') throw new ApiError(409, 'The student has changed this proof since asking.')
+  if (RUNNING.includes(s.state)) throw new ApiError(409, 'The student is re-checking this proof right now.')
+}
+
+function staticDecidable() {
+  if (state.staticOverride !== null) throw new ApiError(409, 'This line has already been accepted.')
+  if (state.staticDeny) throw new ApiError(409, 'You have already answered this question.')
 }
 
 function taDetail(s: Session, e: Escalation): TaEscalationDetail {
@@ -371,10 +354,17 @@ function taDetail(s: Session, e: Escalation): TaEscalationDetail {
 }
 
 function staticDetail(): TaEscalationDetail {
+  if (state.staticDeny) {
+    const d = load<TaEscalationDetail>('get_ta_escalation')
+    d.escalation.status = 'denied'
+    d.escalation.ta_note = state.staticDeny
+    d.escalation.ta_hint = state.staticDenyHint ?? null
+    return d
+  }
   if (state.staticOverride === null) return load<TaEscalationDetail>('get_ta_escalation')
   const d = load<TaEscalationDetail>('post_ta_override')
-  d.escalation.ta_note = state.staticOverride
-  d.view.reason = `Accepted by your TA: ${state.staticOverride}`
+  d.escalation.ta_note = state.staticOverride || null
+  d.view.reason = acceptedReason(state.staticOverride)
   const step = d.steps.find((x) => x.step === d.view.step)
   if (step) step.reason = d.view.reason
   return d
@@ -383,9 +373,9 @@ function staticDetail(): TaEscalationDetail {
 /** The demo session after the TA's override, with the TA's own note. */
 function resumedWithNote(note: string): Session {
   const s = load<Session>('get_session_resumed')
-  for (const e of s.escalations) if (e.status === 'resolved') e.ta_note = note
+  for (const e of s.escalations) if (e.status === 'resolved') e.ta_note = note || null
   const step = s.result?.steps.find((x) => x.reason.startsWith('Accepted by your TA'))
-  if (step) step.reason = `Accepted by your TA: ${note}`
+  if (step) step.reason = acceptedReason(note)
   return s
 }
 
@@ -439,7 +429,7 @@ export const mockApi: MarginApi = {
     }
     if (lines.length === 0) throw new ApiError(400, 'Please add at least one line.')
     const empty = lines.findIndex((l) => !l.unreadable && l.text.trim() === '')
-    if (empty >= 0) throw new ApiError(400, `Line ${empty + 1} is empty. Write it, or mark it as unreadable.`)
+    if (empty >= 0) throw new ApiError(400, `Line ${empty + 1} is empty. Type it, or delete it.`)
 
     const posted = carry(load<Session>('post_lines'), s)
     posted.lines = lines.map((l, i) => ({ n: i + 1, text: l.text, flag: null, page: null, unreadable: l.unreadable }))
@@ -447,9 +437,9 @@ export const mockApi: MarginApi = {
     const isFixed =
       lines.length === FIXED_LINES.length && lines.every((l, i) => norm(l.text) === norm(FIXED_LINES[i]))
     const target = carry(load<Session>(isFixed ? 'get_session_fixed' : 'get_session_done'), s)
-    // A re-check: sent escalations go stale, resolved ones stay as history, the rest are dropped.
+    // A re-check: sent escalations go stale, resolved / denied ones stay as history, the rest are dropped.
     const kept = s.escalations
-      .filter((e) => e.status === 'sent' || e.status === 'resolved' || e.status === 'stale')
+      .filter((e) => INBOX_STATUSES.includes(e.status))
       .map((e) => (e.status === 'sent' ? { ...e, status: 'stale' as const, updated_at: nowIso() } : e))
     target.escalations = kept
     posted.escalations = kept
@@ -499,14 +489,12 @@ export const mockApi: MarginApi = {
     return respond(s)
   },
 
+  // No email: open + send just record that the student pressed "Confirm send". The draft fields stay null.
   async openEscalation(id, eid) {
     await latency()
     const s = current(id)
     const e = findEsc(s, eid)
     if (e.status === 'offered') {
-      const demoDraft = isDemo(s) && e.step === OPEN.step && e.trigger === OPEN.trigger
-      e.draft = demoDraft ? clone(OPEN.draft) : synthDraft(s, e)
-      e.to = OPEN.to
       e.status = 'opened'
       e.updated_at = nowIso()
       save()
@@ -514,41 +502,12 @@ export const mockApi: MarginApi = {
     return clone(e)
   },
 
-  async updateEscalation(id, eid, edit) {
+  async sendEscalation(id, eid) {
     await latency()
     const s = current(id)
     const e = findEsc(s, eid)
-    if (e.status === 'offered') throw new ApiError(409, 'Please open the draft first.')
-    if (e.status !== 'opened') throw new ApiError(409, 'This email has already been sent.')
-    const draft = e.draft ?? { subject: '', body: '' }
-    if (edit.subject !== undefined) draft.subject = edit.subject
-    if (edit.body !== undefined) draft.body = edit.body
-    if (edit.to !== undefined) e.to = edit.to
-    e.draft = draft
-    e.updated_at = nowIso()
-    save()
-    return clone(e)
-  },
-
-  async sendEscalation(id, eid, to) {
-    await latency()
-    const s = current(id)
-    const e = findEsc(s, eid)
-    if (e.status === 'offered') {
-      throw new ApiError(409, 'Please open the draft and read it before sending it.')
-    }
+    if (e.status === 'offered') throw new ApiError(409, 'Please confirm before sending this to your TA.')
     if (e.status !== 'opened') return clone(e)
-    if (to !== undefined) {
-      const t = to.trim()
-      if (t !== '' && !EMAIL.test(t)) {
-        throw new ApiError(400, 'That does not look like an email address. Please check the To field.')
-      }
-      e.to = t
-    }
-    const unchanged =
-      e.to === SENT.to && e.draft?.subject === SENT.draft?.subject && e.draft?.body === SENT.draft?.body
-    e.mailto = unchanged ? SENT.mailto : buildMailto(e)
-    e.eml = unchanged ? SENT.eml : buildEml(e)
     e.status = 'sent'
     e.updated_at = nowIso()
     save()
@@ -559,10 +518,13 @@ export const mockApi: MarginApi = {
     await latency()
     tick()
     const s = state.session
-    const mine = (s?.escalations ?? []).filter((e) => ['sent', 'resolved', 'stale'].includes(e.status))
-    if (!s || mine.length === 0) {
+    const mine = (s?.escalations ?? []).filter((e) => INBOX_STATUSES.includes(e.status))
+    // The static demo item only stands in when there is no student session at all (the TA-only flow), so the
+    // inbox (and the header's open count) follows the student's own sends and the TA's decisions.
+    if (!s) {
       const inbox = load<TaInbox>('get_ta_escalations')
       if (state.staticOverride !== null) for (const i of inbox.escalations) i.status = 'resolved'
+      else if (state.staticDeny) for (const i of inbox.escalations) i.status = 'denied'
       return inbox
     }
     const items: TaInboxItem[] = mine.map((e) => {
@@ -603,35 +565,61 @@ export const mockApi: MarginApi = {
     throw new ApiError(404, 'We could not find that question.')
   },
 
+  // Mirrors the PROPOSED optional note (docs/api.md): an empty note is accepted (ta_note null). The http path
+  // sends DEFAULT_APPROVE_NOTE instead, because the current backend still answers 400.
   async taOverride(eid, note) {
     await latency()
-    if (note.trim() === '') {
-      throw new ApiError(400, 'Please write a note for the student: it is how they learn why the step is fine.')
-    }
     tick()
     const s = state.session
     const e = s?.escalations.find((x) => x.id === eid)
     if (s && e) {
       if (e.status === 'offered' || e.status === 'opened') throw new ApiError(409, 'The student has not sent this yet.')
-      if (e.status === 'resolved') throw new ApiError(409, 'This line has already been accepted.')
-      if (e.status === 'stale') throw new ApiError(409, 'The student has changed this proof since asking.')
-      if (RUNNING.includes(s.state)) throw new ApiError(409, 'The student is re-checking this proof right now.')
+      decidable(s, e)
       acceptLine(s, e.step, note.trim())
       e.status = 'resolved'
-      e.ta_note = note.trim()
+      e.ta_note = note.trim() || null
       e.updated_at = nowIso()
       s.updated_at = nowIso()
       save()
       return taDetail(s, e)
     }
     if (eid === STATIC_TA.escalation.id) {
-      if (state.staticOverride !== null) throw new ApiError(409, 'This line has already been accepted.')
+      staticDecidable()
       state.staticOverride = note.trim()
       // The student's session picks it up: GET /sessions/{id} → resumed.
       if (!state.session || state.session.session_id === DEMO_ID) {
         state.session = resumedWithNote(note.trim())
         state.run = null
       }
+      save()
+      return staticDetail()
+    }
+    throw new ApiError(404, 'We could not find that question.')
+  },
+
+  // PROPOSED endpoint (docs/api.md): the verdict stands. The step and its hints are unchanged.
+  async taDeny(eid, note, hint) {
+    await latency()
+    if (note.trim() === '') {
+      throw new ApiError(400, 'Please write a note for the student: it is how they learn why the verdict stands.')
+    }
+    tick()
+    const s = state.session
+    const e = s?.escalations.find((x) => x.id === eid)
+    if (s && e) {
+      decidable(s, e)
+      e.status = 'denied'
+      e.ta_note = note.trim()
+      e.ta_hint = hint?.trim() || null
+      e.updated_at = nowIso()
+      s.updated_at = nowIso()
+      save()
+      return taDetail(s, e)
+    }
+    if (eid === STATIC_TA.escalation.id) {
+      staticDecidable()
+      state.staticDeny = note.trim()
+      state.staticDenyHint = hint?.trim() || null
       save()
       return staticDetail()
     }
@@ -707,11 +695,21 @@ export function mockSubscribe(
 
 // ---------------------------------------------------------------- dev scenario bar
 
-export type MockScenario = 'reading' | 'confirm' | 'checking' | 'done' | 'failed' | 'no_model' | 'resumed' | 'fixed'
+export type MockScenario =
+  | 'reading'
+  | 'confirm'
+  | 'confirm_messy'
+  | 'checking'
+  | 'done'
+  | 'failed'
+  | 'no_model'
+  | 'resumed'
+  | 'fixed'
 
 export const MOCK_SCENARIOS: readonly MockScenario[] = [
   'reading',
   'confirm',
+  'confirm_messy',
   'checking',
   'done',
   'failed',
@@ -737,6 +735,13 @@ export const mockScenarios = {
       case 'confirm':
         state.session = load<Session>('get_session_awaiting_confirmation')
         break
+      case 'confirm_messy': {
+        // In memory only: line 4 is one the reader could not make sense of (red); line 3 keeps its flag (amber).
+        const s = load<Session>('get_session_awaiting_confirmation')
+        s.lines[3] = { ...s.lines[3], text: 'Pu+ k = [(n+1)/3]. Thn k ≤ n', unreadable: true, flag: null }
+        state.session = s
+        break
+      }
       case 'checking': {
         const s = load<Session>('get_session_checking')
         state.session = s

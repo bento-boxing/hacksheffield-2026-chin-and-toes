@@ -9,6 +9,7 @@ import Spinner from '../components/Spinner.tsx'
 import StepRow from '../components/StepRow.tsx'
 import SummaryBanner from '../components/SummaryBanner.tsx'
 import { useToast } from '../components/Toast.tsx'
+import { reportSession } from '../lib/badges.ts'
 import { scrollToEscalation } from '../lib/status.ts'
 import { href, paths } from '../router.ts'
 import ConfirmScreen from './ConfirmScreen.tsx'
@@ -20,7 +21,7 @@ export interface ResultsScreenProps {
   session: Session
   /** Replace the session with an action's response (hint, stuck, dispute, confirmLines for a re-check). */
   onSession: (session: Session) => void
-  /** Merge an Escalation response (open / update / send) into the session. */
+  /** Merge an Escalation response (open / send) into the session. */
   onEscalation: (escalation: Escalation) => void
   /** GET the session again (e.g. a "Refresh" button to pick up the TA's override). */
   refresh: () => Promise<Session | null>
@@ -29,7 +30,14 @@ export interface ResultsScreenProps {
 /** Refetch on window focus at most this often. */
 const FOCUS_REFRESH_MS = 4000
 
-const ESCALATION_ORDER: Record<EscalationStatus, number> = { offered: 0, opened: 1, sent: 2, resolved: 3, stale: 4 }
+const ESCALATION_ORDER: Record<EscalationStatus, number> = {
+  offered: 0,
+  opened: 1,
+  sent: 2,
+  resolved: 3,
+  denied: 3,
+  stale: 4,
+}
 
 export default function ResultsScreen({ session, onSession, onEscalation, refresh }: ResultsScreenProps) {
   const [editing, setEditing] = useState(false)
@@ -44,7 +52,7 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
   }, [])
   const actions = useMemo<ResultsActions>(() => ({ startEdit, refresh: () => void refresh() }), [startEdit, refresh])
 
-  // Refresh on window focus: the student comes back from their email / the TA window.
+  // Refresh on window focus: the student comes back from another window (e.g. the TA view in the demo).
   useEffect(() => {
     const onFocus = () => {
       if (editing) return
@@ -56,6 +64,11 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [refresh, editing])
+
+  // The header's "Your proof · N new": TA replies on screen here count as seen (the cards render unless editing).
+  useEffect(() => {
+    reportSession(session, !editing)
+  }, [session, editing])
 
   // Announce new offers and TA answers (from stuck, dispute, or a refresh after the TA's override).
   const seen = useRef<Map<string, EscalationStatus> | null>(null)
@@ -70,9 +83,9 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
         toast.show(`You can ask your TA about line ${e.step}.`, {
           action: { label: 'Show me', onClick: () => scrollToEscalation(e.id) },
         })
-      } else if (e.status === 'resolved' && was !== 'resolved') {
+      } else if ((e.status === 'resolved' || e.status === 'denied') && was !== e.status) {
         toast.show(`Your TA answered your question about line ${e.step}.`, {
-          kind: 'success',
+          kind: e.status === 'resolved' ? 'success' : undefined,
           action: { label: 'Read it', onClick: () => scrollToEscalation(e.id) },
         })
       }
@@ -184,7 +197,7 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
               Questions for your TA
             </h2>
             <p className="muted small">
-              margin never sends anything: you read the email, change it if you like, and send it yourself.
+              Nothing reaches your TA until you press Confirm send. Their answer appears here.
             </p>
             {escalations.map((e) => (
               <div key={e.id} className="results-escalation">

@@ -98,7 +98,7 @@ export default function DisputeDialog({ session, step, onSession, onClose }: Dis
         </blockquote>
         <p id={descId} className="small muted">
           margin can be wrong. Tell us why you think this line holds: this becomes a question for your TA. You will
-          see the email draft and decide whether to send it from your own mail app. Nothing is sent from here.
+          see exactly what your TA gets, and nothing is sent until you press Confirm send.
         </p>
         <label className="field">
           Why do you think it's right?

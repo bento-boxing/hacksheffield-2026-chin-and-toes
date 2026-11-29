@@ -1,14 +1,17 @@
-// Confirm lines (the human checkpoint): every line editable, flags highlighted, "can't read this" toggle,
-// add / delete / move, "Check my proof". Also the failed / no-model state (session.message, lines kept) and the
-// "Edit and re-check" editor shown inline from Results (prefilled from session.lines).
+// Confirm lines (the human checkpoint): every line editable, add / delete / move, "Check my proof".
+// Lines the reader could not make sense of are red and block the check until the student types them (or deletes
+// them); flagged lines are amber and only ask for a look (see confirm/severity.ts). Also the failed / no-model
+// state (session.message, lines kept) and the "Edit and re-check" editor shown inline from Results (prefilled
+// from session.lines).
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { api } from '../api/client.ts'
-import type { Session } from '../api/types.ts'
+import type { Line, Session } from '../api/types.ts'
 import ErrorBanner from '../components/ErrorBanner.tsx'
 import Spinner from '../components/Spinner.tsx'
 import { useToast } from '../components/Toast.tsx'
 import { useAsyncAction } from '../hooks/useAsyncAction.ts'
 import { plural } from '../lib/format.ts'
+import { blocksCheck, lineSeverity, type Severity } from './confirm/severity.ts'
 import '../styles/confirm.css'
 
 export interface ConfirmScreenProps {
@@ -21,28 +24,33 @@ export interface ConfirmScreenProps {
 interface EditLine {
   key: number
   text: string
+  /** The text as the reader gave it; null for a line the student added. Edited = the text differs from this. */
+  original: string | null
+  /** The reader's `unreadable` for the line this came from. Never sent: every confirmed line is readable. */
   unreadable: boolean
   /** The reader's flag for the line this came from (kept with it when moved). */
   flag: string | null
+  /** The student pressed "Looks right" on the flag. */
+  acknowledged: boolean
   /** The page it was read from (photo only). */
   page: number | null
 }
 
 /** Stable React keys for lines (they move). */
 let nextKey = 0
-function newLine(text = '', from?: Partial<EditLine>): EditLine {
-  return {
-    key: nextKey++,
-    text,
-    unreadable: from?.unreadable ?? false,
-    flag: from?.flag ?? null,
-    page: from?.page ?? null,
-  }
+function newLine(text = ''): EditLine {
+  return { key: nextKey++, text, original: null, unreadable: false, flag: null, acknowledged: false, page: null }
+}
+function fromReader(l: Line): EditLine {
+  return { ...newLine(l.text), original: l.text, unreadable: l.unreadable, flag: l.flag, page: l.page }
+}
+function severityOf(l: EditLine): Severity {
+  return lineSeverity(l, { edited: l.original === null || l.text !== l.original, acknowledged: l.acknowledged })
 }
 
 export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps) {
   const [lines, setLines] = useState<EditLine[]>(() => {
-    const ls = session.lines.map((l) => newLine(l.text, l))
+    const ls = session.lines.map(fromReader)
     return ls.length > 0 ? ls : [newLine()]
   })
   // The line to focus after the next render (set by add / delete / move).
@@ -67,12 +75,25 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
 
   const recheck = session.result !== null
   const failed = session.state === 'failed'
-  const flagged = lines.filter((l) => l.flag && !l.unreadable).length
-  const emptyIndex = lines.findIndex((l) => !l.unreadable && l.text.trim() === '')
-  const blocked = lines.length === 0 || emptyIndex >= 0
+  const severities = lines.map(severityOf)
+  const redCount = severities.filter((s) => s === 'red').length
+  const amberCount = severities.filter((s) => s === 'amber').length
+  const blockers = lines.flatMap((line, index) =>
+    blocksCheck(severities[index]) ? [{ line, index, severity: severities[index] }] : [],
+  )
+  const blocked = lines.length === 0 || blockers.length > 0
 
   const update = (key: number, patch: Partial<EditLine>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+
+  /** Bring a line into view and put the cursor at its end (the blocker buttons). */
+  const focusLine = (key: number) => {
+    const el = inputs.current.get(key)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }
 
   const insertAfter = (index: number, texts: string[] = ['']) => {
     const added = texts.map((t) => newLine(t))
@@ -135,7 +156,8 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
     action.run(async () => {
       const s = await api.confirmLines(
         session.session_id,
-        lines.map((l) => ({ text: l.text.trim(), unreadable: l.unreadable })),
+        // The student has typed or deleted every line the reader could not read, so none is sent as unreadable.
+        lines.map((l) => ({ text: l.text.trim(), unreadable: false })),
       )
       if (s.notice) toast.show(s.notice)
       onSession(s)
@@ -177,8 +199,7 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
             : 'Make sure each box holds one line of your proof, exactly as you mean it.'}
         </p>
         <p className="muted small">
-          One line per box. <kbd>Enter</kbd> adds a line below; tick “Can’t read this” for a line you cannot make out
-          either: it stays in place but is not checked.
+          One line per box. <kbd>Enter</kbd> adds a line below. Delete any line that is not part of your proof.
         </p>
         {recheck && (
           <p className="muted small">
@@ -186,9 +207,15 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
             marked as being about an older version.
           </p>
         )}
-        {flagged > 0 && (
-          <p className="confirm-flag-summary" role="note">
-            <span aria-hidden="true">⚑</span> {plural(flagged, 'line')} flagged for you to look at.
+        {redCount > 0 && (
+          <p className="confirm-summary confirm-summary-red" role="note">
+            <span aria-hidden="true">✗</span> We couldn’t make sense of {plural(redCount, 'line')}. Please type{' '}
+            {redCount === 1 ? 'it' : 'them'} before checking.
+          </p>
+        )}
+        {amberCount > 0 && (
+          <p className="confirm-summary confirm-summary-amber" role="note">
+            <span aria-hidden="true">⚑</span> {plural(amberCount, 'line')} flagged for you to look at.
           </p>
         )}
       </div>
@@ -196,53 +223,73 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
       <ol className="confirm-lines" aria-label="Your lines">
         {lines.map((line, i) => {
           const id = `confirm-line-${line.key}`
-          const empty = !line.unreadable && line.text.trim() === ''
-          const flagId = line.flag ? `${id}-flag` : undefined
+          const sev = severities[i]
+          const noteId = sev === 'red' || sev === 'amber' ? `${id}-note` : undefined
           return (
-            <li
-              key={line.key}
-              className={`confirm-line${line.flag && !line.unreadable ? ' is-flagged' : ''}${line.unreadable ? ' is-unreadable' : ''}`}
-            >
+            <li key={line.key} className={`confirm-line is-${sev}`}>
               <label className="confirm-number" htmlFor={id}>
                 <span className="visually-hidden">Line </span>
                 {i + 1}
               </label>
               <div className="confirm-main stack-tight">
+                {sev === 'red' && (
+                  <div className="confirm-callout confirm-callout-red" id={noteId}>
+                    <strong>
+                      <span className="confirm-icon" aria-hidden="true">
+                        ✗
+                      </span>{' '}
+                      We couldn’t make sense of this line
+                    </strong>
+                    <span>Please type this line as you wrote it. If it is not part of your proof, delete it.</span>
+                    {line.flag && <span className="confirm-reader-note">Reader’s note: {line.flag}</span>}
+                  </div>
+                )}
                 <textarea
                   id={id}
                   ref={(el) => {
                     if (el) inputs.current.set(line.key, el)
                     else inputs.current.delete(line.key)
                   }}
-                  className={`input line-text confirm-input${empty ? ' is-empty' : ''}`}
+                  className={`input line-text confirm-input${line.text.trim() === '' ? ' is-empty' : ''}`}
                   rows={1}
                   value={line.text}
-                  placeholder={line.unreadable ? 'Not checked' : 'Write this line'}
-                  aria-describedby={flagId}
-                  aria-invalid={empty || undefined}
+                  placeholder={sev === 'red' ? 'Type this line as you wrote it' : 'Write this line'}
+                  aria-describedby={noteId}
+                  aria-invalid={blocksCheck(sev) || undefined}
                   spellCheck={false}
                   onChange={(e) => update(line.key, { text: e.target.value.replace(/\r?\n/g, ' ') })}
                   onKeyDown={(e) => onKeyDown(e, i, line)}
                   onPaste={(e) => onPaste(e, i, line)}
                 />
-                {line.flag && !line.unreadable && (
-                  <div className="flag confirm-callout" id={flagId}>
+                {sev === 'amber' && line.flag && (
+                  <div className="confirm-callout confirm-callout-amber" id={noteId}>
                     <strong>
-                      <span aria-hidden="true">⚑ </span>Please check what you wrote
+                      <span className="confirm-icon" aria-hidden="true">
+                        ⚑
+                      </span>{' '}
+                      Please check this line
                     </strong>
                     <span>{line.flag}</span>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => {
+                          update(line.key, { acknowledged: true })
+                          setFocusKey(line.key)
+                        }}
+                      >
+                        Looks right
+                      </button>
+                    </div>
                   </div>
                 )}
-                {line.unreadable && <p className="confirm-unreadable-note small">Kept in place, not checked.</p>}
                 <div className="confirm-tools">
-                  <label className="confirm-toggle">
-                    <input
-                      type="checkbox"
-                      checked={line.unreadable}
-                      onChange={(e) => update(line.key, { unreadable: e.target.checked })}
-                    />
-                    Can’t read this
-                  </label>
+                  {sev === 'checked' && (
+                    <span className="confirm-checked small" title={line.flag ?? undefined}>
+                      <span aria-hidden="true">✓</span> Checked by you
+                    </span>
+                  )}
                   {line.page !== null && session.source === 'photo' && (
                     <span className="faint small">page {line.page}</span>
                   )}
@@ -312,11 +359,28 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
           {failed || recheck ? 'Check my proof again' : 'Check my proof'}
         </button>
         {action.busy && <Spinner size="small" label="Sending your lines…" />}
-        <p id="confirm-blocked" className="muted small" aria-live="polite">
-          {emptyIndex >= 0
-            ? `Line ${emptyIndex + 1} is empty. Write it, delete it, or tick “Can’t read this”.`
-            : `${plural(lines.filter((l) => !l.unreadable).length, 'line')} will be checked. This can take a few minutes.`}
-        </p>
+        <div id="confirm-blocked" className="confirm-blocked small" aria-live="polite">
+          {blockers.length > 0 ? (
+            <>
+              <p className="confirm-blocked-title">
+                <span aria-hidden="true">✗ </span>
+                Before we can check, type {blockers.length === 1 ? 'this line' : 'these lines'} (or delete{' '}
+                {blockers.length === 1 ? 'it' : 'them'}):
+              </p>
+              <ul className="confirm-blockers">
+                {blockers.map(({ line, index, severity }) => (
+                  <li key={line.key}>
+                    <button type="button" className="btn btn-small btn-danger" onClick={() => focusLine(line.key)}>
+                      Line {index + 1}: {severity === 'red' ? 'we couldn’t read it' : 'empty'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="muted">{plural(lines.length, 'line')} will be checked. This can take a few minutes.</p>
+          )}
+        </div>
       </div>
     </section>
   )

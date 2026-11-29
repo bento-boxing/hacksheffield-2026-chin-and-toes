@@ -21,7 +21,7 @@ export const AGENT_INFO: Record<AgentName, AgentInfo> = {
     deterministic: true,
   },
   tutor: { title: 'Tutor', role: 'Writes the hint ladder; a critic rejects hints that give the fix away.' },
-  escalation: { title: 'Escalation', role: 'Drafts the email to the TA for the student to review and send.' },
+  escalation: { title: 'Escalation', role: "Sends the line to the TA's inbox in margin once the student confirms." },
   memory: { title: 'Memory', role: 'Tracks which kinds of mistake this student makes.' },
 }
 

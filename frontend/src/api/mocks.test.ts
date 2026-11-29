@@ -88,10 +88,6 @@ function checkEscalation(x: unknown, where: string) {
     'trigger',
     'status',
     'student_message',
-    'draft',
-    'to',
-    'mailto',
-    'eml',
     'ta_note',
     'created_at',
     'updated_at',
@@ -100,13 +96,7 @@ function checkEscalation(x: unknown, where: string) {
   num(e.step, `${where}.step`)
   oneOf(e.trigger, ESCALATION_TRIGGERS, `${where}.trigger`)
   oneOf(e.status, ESCALATION_STATUSES, `${where}.status`)
-  if (e.draft !== null) {
-    const d = keys(e.draft, `${where}.draft`, ['subject', 'body'])
-    str(d.subject, `${where}.draft.subject`)
-    str(d.body, `${where}.draft.body`)
-  }
-  strOrNull(e.mailto, `${where}.mailto`)
-  strOrNull(e.eml, `${where}.eml`)
+  // draft / to / mailto / eml are not checked: the frontend no longer uses them (no email), so the backend may drop them.
   strOrNull(e.ta_note, `${where}.ta_note`)
 }
 

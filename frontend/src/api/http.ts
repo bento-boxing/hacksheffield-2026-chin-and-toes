@@ -3,7 +3,6 @@ import type { MarginApi } from './client.ts'
 import type {
   ConfirmedLine,
   Escalation,
-  EscalationEdit,
   Health,
   Patterns,
   RunLog,
@@ -17,6 +16,12 @@ export const BACKEND_URL = 'http://localhost:8000'
 
 export const GENERIC_ERROR = 'Something went wrong sending that. Please try again.'
 export const NETWORK_ERROR = "Can't reach margin on this laptop."
+/**
+ * Sent as the override note when the TA approves without one. The current backend rejects an empty note (400);
+ * docs/api.md ("No email; TA deny (proposed)") proposes making the note optional, and until then this is the note.
+ */
+export const DEFAULT_APPROVE_NOTE = 'This step is fine.'
+export const DENY_UNAVAILABLE = "Deny isn't available on this backend yet. Ask the backend owner to add it."
 
 /** An HTTP error from margin. `status` 0 = the backend could not be reached. `detail` is safe to show. */
 export class ApiError extends Error {
@@ -99,18 +104,25 @@ export const httpApi: MarginApi = {
     request<Session>('POST', `/sessions/${enc(id)}/steps/${n}/dispute`, { message }),
   openEscalation: (id, eid) =>
     request<Escalation>('POST', `/sessions/${enc(id)}/escalations/${enc(eid)}/open`),
-  updateEscalation: (id, eid, edit: EscalationEdit) =>
-    request<Escalation>('PUT', `/sessions/${enc(id)}/escalations/${enc(eid)}`, edit),
-  sendEscalation: (id, eid, to) =>
-    request<Escalation>(
-      'POST',
-      `/sessions/${enc(id)}/escalations/${enc(eid)}/send`,
-      to === undefined ? undefined : { to },
-    ),
+  sendEscalation: (id, eid) => request<Escalation>('POST', `/sessions/${enc(id)}/escalations/${enc(eid)}/send`),
   taInbox: () => request<TaInbox>('GET', '/ta/escalations'),
   taEscalation: (eid) => request<TaEscalationDetail>('GET', `/ta/escalations/${enc(eid)}`),
   taOverride: (eid, note) =>
-    request<TaEscalationDetail>('POST', `/ta/escalations/${enc(eid)}/override`, { note }),
+    request<TaEscalationDetail>('POST', `/ta/escalations/${enc(eid)}/override`, {
+      note: note.trim() || DEFAULT_APPROVE_NOTE,
+    }),
+  // PROPOSED endpoint (docs/api.md): an older backend answers 404/405 for the route itself.
+  async taDeny(eid, note, hint) {
+    const h = hint?.trim()
+    try {
+      return await request<TaEscalationDetail>('POST', `/ta/escalations/${enc(eid)}/deny`, h ? { note, hint: h } : { note })
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 405 || (e.status === 404 && e.detail === 'Not Found'))) {
+        throw new ApiError(e.status, DENY_UNAVAILABLE)
+      }
+      throw e
+    }
+  },
   getLog: (id) => request<RunLog>('GET', `/sessions/${enc(id)}/log`),
   getPatterns: (studentId = 'local') => request<Patterns>('GET', `/students/${enc(studentId)}/patterns`),
   health: () => request<Health>('GET', '/health'),

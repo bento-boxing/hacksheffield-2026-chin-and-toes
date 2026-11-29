@@ -152,12 +152,12 @@ export default function HintLadder({ session, step, onSession }: HintLadderProps
         )}
         {pending && (
           <button type="button" className="btn btn-small btn-primary" onClick={() => scrollToEscalation(pending.id)}>
-            Ask your TA about this line?
+            Ask your TA about this line
           </button>
         )}
-        {!pending && live && live.status === 'sent' && (
+        {!pending && live && (live.status === 'sent' || live.status === 'denied') && (
           <button type="button" className="link-button small" onClick={() => scrollToEscalation(live.id)}>
-            You asked your TA about this line
+            {live.status === 'denied' ? 'Read your TA’s answer' : 'You asked your TA about this line'}
           </button>
         )}
         {action.busy && !firstHintLoading && <Spinner size="small" />}

@@ -16,8 +16,15 @@ export const TA_STATUS_CHIP: Record<EscalationStatus, TaStatusChip> = {
   offered: { label: 'Not sent', className: 'ta-chip-muted' },
   opened: { label: 'Not sent', className: 'ta-chip-muted' },
   sent: { label: 'Needs a reply', className: 'ta-chip-sent' },
-  resolved: { label: 'Resolved', className: 'ta-chip-resolved' },
-  stale: { label: 'Stale', className: 'ta-chip-stale' },
+  resolved: { label: 'Approved', className: 'ta-chip-resolved' },
+  denied: { label: 'Denied', className: 'ta-chip-denied' },
+  stale: { label: 'Changed by student', className: 'ta-chip-stale' },
+}
+
+/** Inbox tabs: Open = waiting for the TA; Closed = decided (approved / denied) or overtaken (stale). */
+export type InboxTab = 'open' | 'closed'
+export function inboxTab(status: EscalationStatus): InboxTab {
+  return status === 'sent' ? 'open' : 'closed'
 }
 
 export const STALE_EXPLANATION = 'The student changed the proof after asking'

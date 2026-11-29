@@ -148,8 +148,8 @@
   gap: var(--space-1) var(--space-2);
   align-items: baseline;
   padding: var(--space-1) var(--space-3);
-  border-left: 3px solid var(--color-border);
-  background: var(--color-surface-sunken);
+  border-left: 3px solid var(--color-readback-border);
+  background: var(--color-readback-bg);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .step-readback-label {

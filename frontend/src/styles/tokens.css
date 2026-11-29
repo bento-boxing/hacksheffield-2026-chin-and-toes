@@ -33,9 +33,9 @@
   --radius-lg: 16px;
   --radius-pill: 999px;
   --border-width: 1px;
-  --shadow-sm: 0 1px 2px rgb(20 30 50 / 0.06);
-  --shadow-md: 0 4px 16px rgb(20 30 50 / 0.08);
-  --shadow-lg: 0 12px 32px rgb(20 30 50 / 0.14);
+  --shadow-sm: 0 1px 2px rgb(50 33 58 / 0.06);
+  --shadow-md: 0 4px 16px rgb(50 33 58 / 0.08);
+  --shadow-lg: 0 12px 32px rgb(50 33 58 / 0.14);
 
   /* Layout */
   --content-width: 52rem;
@@ -45,73 +45,133 @@
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --duration: 180ms;
 
-  /* Neutrals (warm paper, ink) */
-  --color-bg: #f7f6f2;
-  --color-surface: #ffffff;
-  --color-surface-sunken: #f0eee8;
-  --color-border: #dedad0;
-  --color-border-strong: #c4bfb2;
-  --color-text: #1f2328;
-  --color-text-muted: #5c6370;
-  --color-text-faint: #8a909a;
+  /* Brand palette ("frostbite"). Everything below derives from these three. */
+  --brand-frost: #c2f1ff; /* frosted blue */
+  --brand-midnight: #32213a; /* midnight violet */
+  --brand-cyan: #32908f; /* dark cyan */
+  --brand-gradient: linear-gradient(90deg, #c2f1ff, #32908f 55%, #32213a);
 
-  /* Brand / interactive */
-  --color-accent: #2f5bd3;
-  --color-accent-hover: #2349b3;
-  --color-accent-soft: #e6ecfb;
+  /* Neutrals (frosted paper, midnight ink) */
+  --color-bg: #f3f9fb;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #e8f3f7;
+  --color-border: #cfdde4;
+  --color-border-strong: #7d919c; /* inputs and button edges: 3:1 on white */
+  --color-text: #32213a;
+  --color-text-muted: #5b4d63;
+  --color-text-faint: #6e6276;
+
+  /* Header (midnight violet, light text) */
+  --color-header-bg: #32213a;
+  --color-header-text: #ffffff;
+  --color-header-muted: #d9cfe0;
+  --color-header-hover-bg: #47344f;
+  --color-header-active-bg: #c2f1ff;
+  --color-header-active-text: #32213a;
+  --color-header-focus: #c2f1ff;
+  --color-header-badge-bg: #c2f1ff; /* count badges on header links */
+  --color-header-badge-text: #32213a;
+  --color-header-pill-border: #6f5a7a; /* the connection pill: online (subtle) */
+  --color-header-offline-bg: #47344f; /* offline, nothing waiting */
+  --color-header-offline-border: #d9cfe0;
+  --color-header-waiting-bg: #ffd88a; /* offline with questions waiting to send: amber */
+  --color-header-waiting-text: #32213a;
+
+  /* Dev scenario bar (mocks only): dark cyan-black, so it never reads as the brand header */
+  --color-devbar-bg: #0f2727;
+  --color-devbar-edge: #32908f;
+  --color-devbar-text: #d6eeee;
+  --color-devbar-title: #8fd8d7;
+  --color-devbar-btn-bg: #183a3a;
+  --color-devbar-btn-hover: #215050;
+  --color-devbar-btn-border: #3f6e6e;
+  --color-devbar-reset-border: #b36b6b;
+
+  /* Brand / interactive (dark cyan, darkened so text and white-on-fill reach 4.5:1) */
+  --color-accent: #287574;
+  --color-accent-hover: #1f5e5d;
+  --color-accent-soft: #e0f7ff; /* frosted blue tint: selected / hover backgrounds */
   --color-accent-text: #ffffff;
-  --color-focus: #2f5bd3;
+  --color-accent-fill: #32908f; /* pure brand cyan for bars, dots and meters (no text on it) */
+  --color-focus: #32908f;
+
+  /* Toasts */
+  --color-toast-bg: #32213a;
+  --color-toast-text: #ffffff;
+  --color-toast-muted: #e6dfeb;
+  --color-toast-hover: rgb(255 255 255 / 0.15);
+
+  /* Overlay behind dialogs */
+  --color-overlay: rgb(50 33 58 / 0.45);
 
   /* Feedback */
-  --color-error: #b42318;
-  --color-error-soft: #fdecea;
-  --color-warning: #9a5b00;
-  --color-warning-soft: #fff4dc;
-  --color-success: #1d7a46;
-  --color-success-soft: #e5f4ea;
-  --color-info: #3c5a78;
-  --color-info-soft: #e8eef5;
+  --color-error: #b3261e;
+  --color-error-soft: #fdecec;
+  --color-warning: #8f5600;
+  --color-warning-soft: #fff1d6;
+  --color-success: #2b7535; /* leaf green: deliberately not the cyan of buttons and links */
+  --color-success-soft: #e6f4e4;
+  --color-info: #2d5870;
+  --color-info-soft: #e3f7fd; /* frosted blue */
+  --color-info-border: #9fd6e8;
+
+  /* The "Read as" box: frosted blue */
+  --color-readback-bg: #e6f8fe;
+  --color-readback-border: #7cc6dc;
 
   /* Status palette (docs/frontend-plan.md "Status design"). fg = text/icon, bg = fill, border = edge. */
-  --status-verified-fg: #1d7a46;
-  --status-verified-bg: #e3f3e8;
-  --status-verified-border: #9fd1b2;
+  --status-verified-fg: #2b7535;
+  --status-verified-bg: #e6f4e4;
+  --status-verified-border: #93c99a;
 
-  --status-rests-fg: #4f7a62; /* muted green: valid, but rests on a problem line */
-  --status-rests-bg: #eef4f0;
-  --status-rests-border: #bcd3c4;
+  --status-rests-fg: #566f52; /* muted sage: valid, but rests on a problem line */
+  --status-rests-bg: #eff3ec;
+  --status-rests-border: #bccdb6;
 
-  --status-false-fg: #b42318;
-  --status-false-bg: #fdeceb;
-  --status-false-border: #f0a8a2;
+  --status-false-fg: #b3261e;
+  --status-false-bg: #fdecec;
+  --status-false-border: #eba8a4;
 
-  --status-missing-fg: #9a5b00; /* amber */
-  --status-missing-bg: #fff2d6;
-  --status-missing-border: #ecc06a;
+  --status-missing-fg: #8f5600; /* amber */
+  --status-missing-bg: #fff1d6;
+  --status-missing-border: #e5b765;
 
-  --status-unjustified-fg: #9a5b00; /* amber outline */
+  --status-unjustified-fg: #8f5600; /* amber outline */
   --status-unjustified-bg: #ffffff;
-  --status-unjustified-border: #d9a441;
+  --status-unjustified-border: #d4a03f;
 
-  --status-assumption-fg: #4b5563; /* neutral grey */
-  --status-assumption-bg: #eef0f3;
-  --status-assumption-border: #cdd2d9;
+  --status-assumption-fg: #5b4d63; /* violet-grey */
+  --status-assumption-bg: #f0edf3;
+  --status-assumption-border: #cdc4d4;
 
-  --status-note-fg: #8a909a; /* de-emphasised */
+  --status-note-fg: #6e6276; /* de-emphasised violet-grey */
   --status-note-bg: transparent;
-  --status-note-border: #e1e3e7;
+  --status-note-border: #ddd6e2;
 
-  --status-unreadable-fg: #3c5a78; /* blue-grey */
-  --status-unreadable-bg: #e8eef5;
-  --status-unreadable-border: #b4c6d9;
+  --status-unreadable-fg: #3d5677; /* slate blue-grey, distinct from the action cyan */
+  --status-unreadable-bg: #eaeff6;
+  --status-unreadable-border: #afbfd5;
 
-  --status-untranslated-fg: #3c5a78; /* blue-grey */
-  --status-untranslated-bg: #e8eef5;
-  --status-untranslated-border: #b4c6d9;
+  --status-untranslated-fg: #3d5677;
+  --status-untranslated-bg: #eaeff6;
+  --status-untranslated-border: #afbfd5;
 
   /* Line flags on the confirm screen */
-  --color-flag-bg: #fff6e0;
-  --color-flag-border: #e6b450;
+  --color-flag-bg: #fff4dc;
+  --color-flag-border: #d9a441;
+
+  /* TA role: midnight violet with a dark-cyan edge (inverted from the student side's cyan-on-frost) */
+  --ta-strip-bg: #32213a;
+  --ta-strip-text: #f1ecf4;
+  --ta-strip-edge: #32908f;
+  --ta-pill-bg: #5ec4c3;
+  --ta-pill-text: #32213a;
+  --ta-accent: #32213a; /* fills (buttons, tags) and edges */
+  --ta-accent-hover: #4a3456;
+  --ta-accent-text: #32213a; /* text on light backgrounds */
+  --ta-accent-on: #ffffff; /* text on --ta-accent */
+  --ta-accent-soft: #efeaf2;
+  --ta-accent-border: #b6a6c1;
 }
 
 @media (prefers-reduced-motion: reduce) {

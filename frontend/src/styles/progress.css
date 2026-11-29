@@ -92,7 +92,7 @@
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 50%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   opacity: 0.3;
   animation: progress-dot 1.6s ease-in-out infinite;
 }
@@ -119,7 +119,7 @@
   top: 0;
   bottom: 0;
   width: 35%;
-  background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
+  background: linear-gradient(90deg, transparent, var(--color-accent-fill), transparent);
   animation: progress-sweep 2.8s var(--ease) infinite;
 }
 
@@ -234,7 +234,7 @@
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   animation: progress-dot 1.6s ease-in-out infinite;
 }
 
@@ -266,7 +266,7 @@
 .meter-fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: linear-gradient(90deg, var(--color-accent-fill), var(--color-accent));
   transition: width 900ms linear;
 }
 

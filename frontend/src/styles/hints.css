@@ -69,7 +69,8 @@
   border: 2px solid var(--color-accent);
 }
 .hint-rung-2 .hint-rung-num {
-  background: color-mix(in srgb, var(--color-accent) 55%, var(--color-surface));
+  background: color-mix(in srgb, var(--color-accent-fill) 45%, var(--color-surface));
+  color: var(--color-text);
 }
 .hint-rung-body {
   flex: 1;

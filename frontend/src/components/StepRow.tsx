@@ -143,7 +143,7 @@ export default function StepRow({ step, session, onSession, onEscalation }: Step
 
           {linked && (
             <p className="step-escalation">
-              <span aria-hidden="true">✉ </span>
+              <span aria-hidden="true">→ </span>
               <button type="button" className="link-button" onClick={() => scrollToEscalation(linked.id)}>
                 {linked.status === 'offered' ? 'Ask your TA about this line' : ESCALATION_LABEL[linked.status]}
               </button>

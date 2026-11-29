@@ -1,5 +1,7 @@
 // Dev only (VITE_USE_MOCKS=true): jump the mock backend to any state of the demo story in one click.
 import { mockScenarios, type MockScenario } from '../api/mock.ts'
+import { resetBadges } from '../lib/badges.ts'
+import { clearSendQueue } from '../lib/connectivity.ts'
 import { navigate, paths } from '../router.ts'
 
 export interface ScenarioBarProps {
@@ -10,6 +12,7 @@ export interface ScenarioBarProps {
 const LABELS: Record<MockScenario, string> = {
   reading: 'Reading',
   confirm: 'Confirm',
+  confirm_messy: 'Confirm (messy)',
   checking: 'Checking',
   done: 'Done',
   failed: 'Failed',
@@ -19,8 +22,11 @@ const LABELS: Record<MockScenario, string> = {
 }
 
 export default function ScenarioBar({ onJump }: ScenarioBarProps) {
+  // A jump starts the story again (mock escalation ids repeat): forget queued sends and seen replies too.
   const go = (name: MockScenario) => {
+    clearSendQueue()
     navigate(paths.session(mockScenarios.go(name)))
+    resetBadges()
     onJump()
   }
   return (
@@ -46,7 +52,9 @@ export default function ScenarioBar({ onJump }: ScenarioBarProps) {
         className="scenario-btn scenario-reset"
         onClick={() => {
           mockScenarios.reset()
+          clearSendQueue()
           navigate(paths.start())
+          resetBadges()
           onJump()
         }}
       >

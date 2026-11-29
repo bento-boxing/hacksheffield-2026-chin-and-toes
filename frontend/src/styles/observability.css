@@ -62,7 +62,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   transition: width var(--duration) var(--ease);
 }
 .obs-bar-mid .obs-bar-fill {

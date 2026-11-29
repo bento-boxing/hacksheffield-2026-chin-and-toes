@@ -1,10 +1,4 @@
-/* TA side (agent D). A violet accent marks the role switch; everything else uses tokens.css. */
-.ta-screen {
-  --ta-accent: #5b3f9e;
-  --ta-accent-hover: #4a3285;
-  --ta-accent-soft: #f0ebfa;
-  --ta-accent-border: #cbbbe8;
-}
+/* TA side (agent D). A midnight strip with a dark-cyan edge marks the role switch; colours are the --ta-* tokens. */
 
 /* ---- Role strip ---- */
 .ta-rolebar {
@@ -13,25 +7,28 @@
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
-  background: var(--ta-accent-soft);
-  border: var(--border-width) solid var(--ta-accent-border);
-  border-left: 4px solid var(--ta-accent);
+  background: var(--ta-strip-bg);
+  color: var(--ta-strip-text);
+  border-left: 6px solid var(--ta-strip-edge);
   border-radius: var(--radius-sm);
+}
+.ta-rolebar :focus-visible {
+  outline-color: var(--color-header-focus);
 }
 .ta-role-pill {
   display: inline-flex;
   align-items: center;
   padding: 0.125rem var(--space-3);
   border-radius: var(--radius-pill);
-  background: var(--ta-accent);
-  color: #ffffff;
+  background: var(--ta-pill-bg);
+  color: var(--ta-pill-text);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .ta-rolebar-text {
-  color: var(--ta-accent);
+  color: var(--ta-strip-text);
   font-size: var(--text-sm);
 }
 .ta-rolebar-actions {
@@ -65,7 +62,7 @@
 }
 .ta-required {
   font-weight: var(--weight-normal);
-  color: var(--ta-accent);
+  color: var(--ta-accent-text);
   font-size: var(--text-sm);
 }
 
@@ -83,12 +80,17 @@
 .ta-chip-sent {
   background: var(--ta-accent-soft);
   border-color: var(--ta-accent-border);
-  color: var(--ta-accent);
+  color: var(--ta-accent-text);
 }
 .ta-chip-resolved {
   background: var(--color-success-soft);
   border-color: var(--status-verified-border);
   color: var(--color-success);
+}
+.ta-chip-denied {
+  background: var(--color-warning-soft);
+  border-color: var(--status-missing-border);
+  color: var(--color-warning);
 }
 .ta-chip-stale,
 .ta-chip-muted {
@@ -101,6 +103,49 @@
 }
 
 /* ---- Inbox ---- */
+.ta-tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+.ta-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+  padding: var(--space-2) var(--space-4);
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+.ta-tab:hover {
+  color: var(--color-text);
+}
+.ta-tab:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+.ta-tab-active {
+  color: var(--ta-accent-text);
+  border-bottom-color: var(--ta-accent);
+}
+.ta-tab-count {
+  min-width: 1.5rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ta-tab-active .ta-tab-count {
+  background: var(--ta-accent);
+  color: var(--ta-accent-on);
+}
 .ta-inbox {
   display: flex;
   flex-direction: column;
@@ -229,27 +274,30 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.ta-email summary,
 .ta-lean-summary {
   cursor: pointer;
   font-weight: var(--weight-medium);
 }
-.ta-email summary {
-  font-size: var(--text-sm);
-  color: var(--ta-accent);
-}
-.ta-email-body {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-3);
-  max-height: 22rem;
-  overflow: auto;
-  background: var(--color-surface-sunken);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
+.ta-frame {
+  margin: 0;
+  font-weight: var(--weight-medium);
 }
 
+.ta-denied {
+  border-color: var(--status-missing-border);
+  background: var(--color-warning-soft);
+}
+.ta-denied-title {
+  margin: 0;
+  font-weight: var(--weight-bold);
+  color: var(--color-warning);
+}
+.ta-note-denied {
+  border-left-color: var(--status-missing-border);
+}
+.ta-note-hint {
+  border-left-color: var(--color-accent);
+}
 .ta-resolved {
   border-color: var(--status-verified-border);
   background: var(--color-success-soft);
@@ -273,7 +321,7 @@
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--ta-accent);
-  color: #ffffff;
+  color: var(--ta-accent-on);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
 }
@@ -325,7 +373,7 @@
   font-variant-numeric: tabular-nums;
 }
 .ta-proof-row-asked .ta-proof-num {
-  color: var(--ta-accent);
+  color: var(--ta-accent-text);
   font-weight: var(--weight-bold);
 }
 .ta-proof-text {
@@ -341,7 +389,7 @@
 .ta-asked-marker {
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-  color: var(--ta-accent);
+  color: var(--ta-accent-text);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -354,10 +402,92 @@
 .ta-btn {
   background: var(--ta-accent);
   border-color: var(--ta-accent);
+  color: var(--ta-accent-on);
 }
 .ta-btn:hover:not(:disabled) {
   background: var(--ta-accent-hover);
   border-color: var(--ta-accent-hover);
+}
+.ta-btn-deny {
+  border-color: var(--status-missing-border);
+  color: var(--color-warning);
+}
+.ta-btn-deny:hover:not(:disabled) {
+  background: var(--color-warning-soft);
+}
+.ta-optional {
+  font-weight: var(--weight-normal);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Decision: two panels side by side, each with its own fields and button. */
+.ta-decide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.ta-decide-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-top: 4px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.ta-decide-approve {
+  border-top-color: var(--status-verified-border);
+}
+.ta-decide-deny {
+  border-top-color: var(--status-missing-border);
+}
+.ta-decide-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  margin-bottom: var(--space-1);
+}
+.ta-decide-head p {
+  margin: var(--space-1) 0 0;
+}
+.ta-decide-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-pill);
+  font-weight: var(--weight-bold);
+}
+.ta-decide-approve .ta-decide-icon {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+.ta-decide-deny .ta-decide-icon {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.ta-decide-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+.ta-decide-actions {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+@media (max-width: 48rem) {
+  .ta-decide-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 40rem) {
