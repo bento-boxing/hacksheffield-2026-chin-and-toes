@@ -982,13 +982,16 @@ def lint(stmt: str) -> str | None:
     return None
 
 
-_SUP_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉", "01234567890123456789")
+_SUP_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 
 
 def _student_numbers(text: str) -> Counter:
     t = _QUANT_PHRASE.sub(" ", _strip_remarks(text))
     t = re.sub(r"log[₀-₉]+", "log", t)  # the base of a log is not a literal of the step
-    t = t.replace("½", " 2 ").translate(_SUP_DIGITS)
+    t = re.sub(r"(?<=[A-Za-z])[₀-₉]+", "", t)  # c₁, n₀ are names (Lean writes them the same way), not numbers
+    # an exponent is its own number: 1² is 1 and 2, not 12; k¹⁰ is 10
+    t = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: " " + m.group(0).translate(_SUP_DIGITS) + " ", t)
+    t = t.replace("½", " 2 ")
     return Counter(re.findall(r"\d+", t))
 
 
