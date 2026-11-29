@@ -92,7 +92,7 @@ export const ESCALATION_LABEL: Record<EscalationStatus, string> = {
   opened: 'Not sent yet',
   sent: 'Sent to your TA',
   resolved: 'Accepted by your TA',
-  denied: 'Your TA kept the verdict',
+  denied: 'Dispute rejected',
   stale: 'You changed this proof after asking',
 }
 

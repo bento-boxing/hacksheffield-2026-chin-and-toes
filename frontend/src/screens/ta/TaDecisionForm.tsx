@@ -1,47 +1,57 @@
-// The TA's decision on a sent line, as two side-by-side panels so the two choices cannot be mixed up:
-// Approve ("this step is fine") → POST /ta/escalations/{eid}/override. The note is optional, so Approve is one
-//   click; an empty note goes out as DEFAULT_APPROVE_NOTE (the current backend rejects an empty one).
-// Deny ("the verdict stands") → POST /ta/escalations/{eid}/deny (PROPOSED in docs/api.md). The reason is required
-//   (Deny stays disabled while it is empty); "something to think about" is an optional hint for the student.
+// The TA's answer on a sent line, as two side-by-side panels so the two choices cannot be mixed up.
+// The words depend on why the student asked (ta/labels.ts, decisionWords):
+//   a dispute ("I think this line is right") → Approve / Reject dispute;
+//   stuck after the hints, or a line margin could not settle → Reply / Mark as correct (there is no dispute to reject).
+// Either way: accept the line → POST /ta/escalations/{eid}/override (note optional);
+// keep the verdict → POST /ta/escalations/{eid}/deny (message required, hint optional). Pressing the button with
+// the message empty marks the field "Required" instead of sending.
 import { useId, useState, type FormEvent } from 'react'
 import { api } from '../../api/client.ts'
-import type { TaEscalationDetail } from '../../api/types.ts'
+import type { EscalationTrigger, TaEscalationDetail } from '../../api/types.ts'
 import ErrorBanner from '../../components/ErrorBanner.tsx'
 import Spinner from '../../components/Spinner.tsx'
 import { useAsyncAction } from '../../hooks/useAsyncAction.ts'
 import { refreshLastSession, refreshTaInbox } from '../../lib/badges.ts'
 import { getLastSessionId } from '../../router.ts'
+import { decisionWords } from './labels.ts'
 
 export type TaDecision = 'approve' | 'deny'
 
 export interface TaDecisionFormProps {
   eid: string
   step: number
+  /** Why the student asked: decides the wording (reject a dispute, or reply to a stuck student). */
+  trigger: EscalationTrigger
   onDecided: (detail: TaEscalationDetail, decision: TaDecision) => void
   /** Reload the escalation (after a 409: it may be stale, decided, or being re-checked). */
   onReload: () => void
 }
 
-export default function TaDecisionForm({ eid, step, onDecided, onReload }: TaDecisionFormProps) {
+export default function TaDecisionForm({ eid, step, trigger, onDecided, onReload }: TaDecisionFormProps) {
+  const words = decisionWords(trigger)
   const [approveNote, setApproveNote] = useState('')
   const [reason, setReason] = useState('')
   const [hint, setHint] = useState('')
   const [pending, setPending] = useState<TaDecision | null>(null)
+  const [reasonMissing, setReasonMissing] = useState(false)
   const action = useAsyncAction()
   const ids = {
     heading: useId(),
     approveNote: useId(),
     approveTitle: useId(),
     reason: useId(),
-    reasonHelp: useId(),
+    reasonError: useId(),
     hint: useId(),
-    hintHelp: useId(),
     denyTitle: useId(),
   }
   const reasonEmpty = reason.trim() === ''
 
   const decide = async (decision: TaDecision) => {
-    if (decision === 'deny' && reasonEmpty) return
+    if (decision === 'deny' && reasonEmpty) {
+      setReasonMissing(true)
+      document.getElementById(ids.reason)?.focus()
+      return
+    }
     setPending(decision)
     const detail = await action.run(() =>
       decision === 'approve' ? api.taOverride(eid, approveNote.trim()) : api.taDeny(eid, reason.trim(), hint.trim()),
@@ -62,25 +72,19 @@ export default function TaDecisionForm({ eid, step, onDecided, onReload }: TaDec
 
   return (
     <section className="card ta-override stack" aria-labelledby={ids.heading}>
-      <div className="stack-tight">
-        <h2 className="ta-section-title" id={ids.heading}>
-          Your decision on line {step}
-        </h2>
-        <p className="muted small">Pick one. The student sees what you write.</p>
-      </div>
+      <h2 className="ta-section-title" id={ids.heading}>
+        {words.heading} on line {step}
+      </h2>
 
-      <div className="ta-decide-grid">
+      <div className={`ta-decide-grid${words.keepFirst ? ' ta-decide-keep-first' : ''}`}>
         <form className="ta-decide-panel ta-decide-approve" onSubmit={submit('approve')} aria-labelledby={ids.approveTitle}>
           <div className="ta-decide-head">
             <span className="ta-decide-icon" aria-hidden="true">
               ✓
             </span>
-            <div>
-              <h3 className="ta-decide-title" id={ids.approveTitle}>
-                Approve: this step is fine
-              </h3>
-              <p className="muted small">The line becomes verified and its hints are cleared.</p>
-            </div>
+            <h3 className="ta-decide-title" id={ids.approveTitle}>
+              {words.accept}
+            </h3>
           </div>
           <label className="field" htmlFor={ids.approveNote}>
             <span>
@@ -99,49 +103,53 @@ export default function TaDecisionForm({ eid, step, onDecided, onReload }: TaDec
           <div className="ta-decide-actions">
             <button type="submit" className="btn btn-primary ta-btn" disabled={action.busy}>
               {pending === 'approve' && <Spinner size="small" />}
-              Approve
+              {words.acceptButton}
             </button>
           </div>
         </form>
 
-        <form className="ta-decide-panel ta-decide-deny" onSubmit={submit('deny')} aria-labelledby={ids.denyTitle}>
+        <form
+          className="ta-decide-panel ta-decide-deny"
+          onSubmit={submit('deny')}
+          aria-labelledby={ids.denyTitle}
+          noValidate
+        >
           <div className="ta-decide-head">
             <span className="ta-decide-icon" aria-hidden="true">
-              !
+              {words.keepIcon}
             </span>
-            <div>
-              <h3 className="ta-decide-title" id={ids.denyTitle}>
-                Deny: the verdict stands
-              </h3>
-              <p className="muted small">The line keeps margin's verdict and its hints.</p>
-            </div>
+            <h3 className="ta-decide-title" id={ids.denyTitle}>
+              {words.keep}
+            </h3>
           </div>
           <label className="field" htmlFor={ids.reason}>
             <span>
-              Why the verdict stands <span className="ta-required">(required)</span>
-            </span>
-            <span className="field-hint" id={ids.reasonHelp}>
-              Where the step goes wrong, without giving the fix.
+              {words.keepField} <span className="ta-required">(required)</span>
             </span>
           </label>
           <textarea
             id={ids.reason}
-            className="input"
+            className={`input${reasonMissing ? ' input-invalid' : ''}`}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            aria-describedby={ids.reasonHelp}
+            onChange={(e) => {
+              setReason(e.target.value)
+              if (e.target.value.trim() !== '') setReasonMissing(false)
+            }}
             aria-required="true"
-            required
+            aria-invalid={reasonMissing}
+            aria-describedby={reasonMissing ? ids.reasonError : undefined}
             rows={3}
             placeholder="e.g. Line 5 uses the hypothesis at k = 1 when n = 2, where it does not hold."
             disabled={action.busy}
           />
+          {reasonMissing && (
+            <span className="field-error" id={ids.reasonError} role="alert">
+              Required
+            </span>
+          )}
           <label className="field" htmlFor={ids.hint}>
             <span>
-              Something to think about <span className="ta-optional">(optional)</span>
-            </span>
-            <span className="field-hint" id={ids.hintHelp}>
-              A nudge for the student, shown like a hint.
+              Hint <span className="ta-optional">(optional)</span>
             </span>
           </label>
           <textarea
@@ -149,17 +157,15 @@ export default function TaDecisionForm({ eid, step, onDecided, onReload }: TaDec
             className="input"
             value={hint}
             onChange={(e) => setHint(e.target.value)}
-            aria-describedby={ids.hintHelp}
             rows={2}
             placeholder="e.g. What is k when n = 2?"
             disabled={action.busy}
           />
           <div className="ta-decide-actions">
-            <button type="submit" className="btn ta-btn-deny" disabled={action.busy || reasonEmpty}>
+            <button type="submit" className="btn ta-btn-deny" disabled={action.busy}>
               {pending === 'deny' && <Spinner size="small" />}
-              Deny
+              {words.keepButton}
             </button>
-            {reasonEmpty && !action.busy && <span className="muted small">Say why to enable Deny.</span>}
           </div>
         </form>
       </div>

@@ -112,7 +112,6 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
           <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(false)}>
             ← Back to the results
           </button>
-          <span className="muted small">Your current results stay until you check again.</span>
         </div>
         <ConfirmScreen session={session} onSession={onSession} />
       </div>
@@ -196,9 +195,6 @@ export default function ResultsScreen({ session, onSession, onEscalation, refres
             <h2 id="results-escalations-title" className="results-section-title">
               Questions for your TA
             </h2>
-            <p className="muted small">
-              Nothing reaches your TA until you press Confirm send. Their answer appears here.
-            </p>
             {escalations.map((e) => (
               <div key={e.id} className="results-escalation">
                 <EscalationCard session={session} escalation={e} onEscalation={onEscalation} />

@@ -9,7 +9,7 @@ import StatusBadge from '../components/StatusBadge.tsx'
 import { useAsyncAction } from '../hooks/useAsyncAction.ts'
 import { prettyMath, relativeTime } from '../lib/format.ts'
 import { href, paths } from '../router.ts'
-import { STALE_EXPLANATION, TRIGGER_LABEL } from './ta/labels.ts'
+import { STALE_EXPLANATION, TRIGGER_LABEL, decisionWords } from './ta/labels.ts'
 import TaLeanDetail from './ta/TaLeanDetail.tsx'
 import TaDecisionForm, { type TaDecision } from './ta/TaDecisionForm.tsx'
 import TaProofSteps from './ta/TaProofSteps.tsx'
@@ -109,9 +109,6 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
           <div className="card card-sunken stack-tight ta-stale-card">
             <p className="ta-empty-title">{STALE_EXPLANATION}</p>
             <p className="muted small">{load.error}</p>
-            <p className="muted small">
-              The line number may now mean a different line, so this question can no longer be answered here.
-            </p>
           </div>
         )}
         {load.error && load.status === 404 && (
@@ -136,6 +133,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
   const canDecide = esc.status === 'sent' && !load.error
   const reason = esc.student_message.trim()
   const when = relativeTime(esc.updated_at)
+  const words = decisionWords(esc.trigger)
 
   return (
     <section className="screen stack ta-screen">
@@ -145,7 +143,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
       <header className="stack-tight">
         <div className="row">
           <h1 className="screen-title">Line {detail.view.step}</h1>
-          <TaStatusChip status={esc.status} />
+          <TaStatusChip status={esc.status} trigger={esc.trigger} />
           <span className="spacer" />
           {when && <span className="faint small">updated {when}</span>}
         </div>
@@ -160,29 +158,24 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
       {resolved && (
         <div className="card ta-resolved stack-tight" role="status">
           <p className="ta-resolved-title">
-            <span aria-hidden="true">✓</span> {justDecided ? 'You approved this line' : 'This line was approved'}
+            <span aria-hidden="true">✓</span> {words.decidedAccept[justDecided ? 0 : 1]}
           </p>
           {esc.ta_note && <blockquote className="ta-note">{esc.ta_note}</blockquote>}
-          <p className="muted small">The student will see this when they refresh.</p>
         </div>
       )}
 
       {denied && (
         <div className="card ta-denied stack-tight" role="status">
           <p className="ta-denied-title">
-            <span aria-hidden="true">!</span>{' '}
-            {justDecided ? 'You denied this: the verdict stands' : 'Denied: the verdict stands'}
+            <span aria-hidden="true">{words.keepIcon}</span> {words.decidedKeep[justDecided ? 0 : 1]}
           </p>
           {esc.ta_note && <blockquote className="ta-note ta-note-denied">{esc.ta_note}</blockquote>}
           {esc.ta_hint && (
             <>
-              <p className="ta-label">Something to think about</p>
+              <p className="ta-label">Hint</p>
               <blockquote className="ta-note ta-note-hint">{esc.ta_hint}</blockquote>
             </>
           )}
-          <p className="muted small">
-            The line keeps margin's verdict and its hints. The student will see your note when they refresh.
-          </p>
         </div>
       )}
 
@@ -213,16 +206,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
           <span className="spacer" />
           <span className="ta-trigger">{TRIGGER_LABEL[esc.trigger]}</span>
         </div>
-        {reason ? (
-          <>
-            <p className="ta-frame">The student thinks this line is right because:</p>
-            <blockquote className="ta-student-message">{reason}</blockquote>
-          </>
-        ) : esc.trigger === 'hints_exhausted' ? (
-          <p className="ta-frame">The student was stuck after all 3 hints.</p>
-        ) : (
-          <p className="ta-frame">margin could not settle this line on its own.</p>
-        )}
+        {reason && <blockquote className="ta-student-message">{reason}</blockquote>}
       </div>
 
       <LineEvidence view={evidence} label={before ? 'What margin said (before you approved it)' : 'What margin said'} />
@@ -230,7 +214,7 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
       <div className="card stack-tight">
         <h2 className="ta-section-title">Hints the student saw</h2>
         {hintsSeen.length === 0 ? (
-          <p className="muted small">{resolved ? 'None shown now: approving a line clears its hints.' : 'None.'}</p>
+          <p className="muted small">None.</p>
         ) : (
           <ol className="ta-hints">
             {hintsSeen.map((h, i) => (
@@ -247,7 +231,9 @@ export default function TaEscalationScreen({ eid }: TaEscalationScreenProps) {
         <TaProofSteps steps={detail.steps} highlight={detail.view.step} />
       </div>
 
-      {canDecide && <TaDecisionForm eid={eid} step={detail.view.step} onDecided={onDecided} onReload={reload} />}
+      {canDecide && (
+        <TaDecisionForm eid={eid} step={detail.view.step} trigger={esc.trigger} onDecided={onDecided} onReload={reload} />
+      )}
 
       <BackLink />
     </section>

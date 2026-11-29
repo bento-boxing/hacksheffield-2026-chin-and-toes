@@ -198,15 +198,7 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
             ? 'This is how we read your photo. The reader can make mistakes, so fix anything that is not what you wrote.'
             : 'Make sure each box holds one line of your proof, exactly as you mean it.'}
         </p>
-        <p className="muted small">
-          One line per box. <kbd>Enter</kbd> adds a line below. Delete any line that is not part of your proof.
-        </p>
-        {recheck && (
-          <p className="muted small">
-            Checking again replaces your current results and hints. A question you already sent to your TA is kept,
-            marked as being about an older version.
-          </p>
-        )}
+        <p className="muted small">Delete any line that is not part of your proof.</p>
         {redCount > 0 && (
           <p className="confirm-summary confirm-summary-red" role="note">
             <span aria-hidden="true">✗</span> We couldn’t make sense of {plural(redCount, 'line')}. Please type{' '}
