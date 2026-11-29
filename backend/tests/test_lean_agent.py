@@ -538,7 +538,8 @@ def test_recorded_reply_hanoi(monkeypatch):
     # faithfulness check flags exactly those two, asks for a repair, and (no repair here) leaves them untranslated.
     assert [e for e in trace if e["event"] == "unfaithful"][0]["lines"] == [6, 7]
     assert [c["role"] for c in fake.calls] == ["lean", "lean_repair"]
-    assert "State exactly what is written" in fake.calls[1]["messages"][-1]["content"]
+    assert "exactly as written, every relation and every term, keeping the mistake" in \
+        fake.calls[1]["messages"][-1]["content"]
     assert spec.steps[5].lean is None and spec.steps[6].lean is None
 
 

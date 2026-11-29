@@ -209,6 +209,11 @@ Owns `margin/lean_agent.py`, its prompt files and tests.
    `example <binders> : <statement> := sorry` per step (so an error stays with its step). For statements that
    fail to elaborate, one repair call (role `lean_repair`) with only those statements and their errors.
    **At most 3 model calls in total.** Still failing → `lean = None`. The student is never blamed.
+   A statement whose numbers differ from the student's line (it "corrected" a slip) goes to the same repair
+   call, with the difference named ("where the line has `k² + 2k`, the statement has `k ^ 2 + 2 * k + 1`: it
+   adds the number 1") and the instruction to keep the mistake. When such a repair is certain and Lean has
+   already answered in this process (the server's warm-up), the first Lean run waits until after the repair,
+   so Lean runs once on everything. The supervisor's one retry (`only_steps`) applies the same check.
 6. **Guard** every model-written `binders`, `goal` and `lean` with `margin.guard` before any Lean run; a
    rejected statement goes to repair like an elaboration failure.
 7. **Golden store.** When `config.GOLDEN` and the confirmed lines match the `lines` of a file in

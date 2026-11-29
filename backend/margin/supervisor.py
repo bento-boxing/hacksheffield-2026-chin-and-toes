@@ -153,7 +153,7 @@ MSG = {
 PROGRESS = {
     "read": "Reading your handwriting...",
     "formalise": "Turning your lines into Lean...",
-    "reformalise": "Trying the lines we could not translate once more...",
+    "reformalise": "Turning your lines into Lean again...",  # with the lines named: reformalise_progress()
     "golden": "Using the stored version of this proof...",
     "check": "Checking every line with Lean...",
     "remember": "Updating your mistake patterns...",
@@ -729,10 +729,12 @@ class Supervisor:
     # ------------------------------------------------------------ acting: one agent call per decision
 
     def call(self, sid: str, agent: str, label: str, fn: Callable, *args, timeout: float, state: str = "",
-             progress: str = "", expect: type[BaseModel] | None = None, **kwargs) -> CallResult:
+             progress: str = "", expect: type[BaseModel] | None = None,
+             finished: Callable[[Any], str] | None = None, **kwargs) -> CallResult:
         """Run one agent function in its own thread, with a timeout, heartbeats on the event stream, and its
-        model calls counted. With `expect`, the output is re-validated against that schema. Raises AgentFailed
-        on any exception, timeout or invalid output."""
+        model calls counted. With `expect`, the output is re-validated against that schema. `finished` turns the
+        output into the "end" message (default: FINISHED[label]). Raises AgentFailed on any exception, timeout or
+        invalid output."""
         box: dict = {}
 
         def target() -> None:
@@ -768,7 +770,13 @@ class Supervisor:
                 value = coerce(expect, value)
             except (TypeError, ValueError) as e:
                 raise AgentFailed("invalid", e, elapsed, stats) from None
-        self.events.emit(sid, state, agent, "end", FINISHED.get(label, "Finished."), elapsed)
+        end = FINISHED.get(label, "Finished.")
+        if finished is not None:
+            try:
+                end = finished(value) or end
+            except Exception:  # noqa: BLE001 - a progress sentence must never fail the call
+                pass
+        self.events.emit(sid, state, agent, "end", end, elapsed)
         return CallResult(value, elapsed, stats)
 
     def _model_up(self) -> bool:
@@ -866,7 +874,7 @@ class Supervisor:
             kw["trace"] = trace
         r = self.call(s.id, "lean", "formalise", self.agents.formalise, s.lines, s.context, s.claim,
                       timeout=self._formalise_timeout(s, remaining), state=s.state, progress=progress,
-                      expect=ProofSpec, **kw)
+                      expect=ProofSpec, finished=translated_message, **kw)
         return r, trace
 
     def _needs_model(self, s: Session) -> bool:
@@ -910,7 +918,7 @@ class Supervisor:
             store.mutate(s.id, lambda x: setattr(x, "reformalised", True))
             return dict(action=f"formalise(only_steps={only}) (not called)", source=None, outcome="skipped",
                         message="the model server is not reachable: no retry; those lines stay translation_failed")
-        r, trace = self._formalise_call(s, remaining, PROGRESS["reformalise"], only_steps=only, previous=s.spec)
+        r, trace = self._formalise_call(s, remaining, reformalise_progress(s), only_steps=only, previous=s.spec)
         spec = self._valid_spec(r.value, s, r)
         problems = self._store_spec(s, spec, reformalised=True)
         lean_runs, notes, raw = self._trace_summary(trace)
@@ -1571,14 +1579,49 @@ def _lines_phrase(ns: list[int]) -> str:
     return "lines " + ", ".join(str(n) for n in ns[:-1]) + f" and {ns[-1]}"
 
 
+def _untranslated(spec: ProofSpec | None) -> list[int]:
+    """The lines that need Lean (claims and assumptions) and have none."""
+    if spec is None:
+        return []
+    return [st.step for st in spec.steps if st.kind in ("claim", "assumption") and st.lean is None]
+
+
+def translated_message(spec: Any) -> str:
+    """The Lean translator's finished message: honest about lines still without Lean, calm while a retry may come."""
+    if not isinstance(spec, ProofSpec):
+        return FINISHED["formalise"]
+    need = [st.step for st in spec.steps if st.kind in ("claim", "assumption")]
+    missing = _untranslated(spec)
+    if not missing:
+        return FINISHED["formalise"]
+    if len(missing) == len(need):
+        return "None of the lines could be turned into Lean."
+    return f"Lines turned into Lean, except {_lines_phrase(missing)}."
+
+
+def _retry_lines(s: Session) -> list[int]:
+    """The lines a reformalise retries: those observe() counts as untranslated (none if the binders were bad)."""
+    o = observe(s)
+    return [] if o.binders_bad else o.untranslated
+
+
+def reformalise_progress(s: Session) -> str:
+    """What the Lean translator shows while it retries."""
+    ns = _retry_lines(s)
+    return f"Turning {_lines_phrase(ns)} into Lean again..." if ns else "Turning your lines into Lean again..."
+
+
 def _student_decision(d: Decision, s: Session) -> str:
     """The supervisor's decision, in words for the progress display."""
+    retry = _retry_lines(s) if d.name == "reformalise" else []
+    still = observe(s).untranslated if d.name == "check" else []
     words = {
         "read": "Photo received.",
         "formalise": "Lines confirmed.",
-        "reformalise": "Some lines could not be turned into Lean.",
+        "reformalise": f"Translating {_lines_phrase(retry)} again." if retry else "Translating the proof again.",
         "golden": "Using the stored version of this proof.",
-        "check": "Every line is ready.",
+        "check": f"{_lines_phrase(still).capitalize()} could not be turned into Lean. Checking the other lines."
+        if still else "Every line is ready.",
         "remember": "Looking for patterns in your mistakes.",
         "offer_escalation": "Looking for lines your TA should see.",
         "finish": "Done.",

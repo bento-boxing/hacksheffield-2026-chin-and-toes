@@ -14,6 +14,15 @@ def data_dir(tmp_path, monkeypatch):
     return tmp_path / "data"
 
 
+@pytest.fixture(autouse=True)
+def lean_not_yet_answered(monkeypatch):
+    """Every test starts as a fresh process does: Lean has not answered yet (lean_runner.ANSWERED), whatever an
+    earlier test with real Lean did. A test that needs a warm Lean sets it itself."""
+    from margin import lean_runner
+
+    monkeypatch.setattr(lean_runner, "ANSWERED", False)
+
+
 @pytest.fixture
 def fixtures_dir(tmp_path, monkeypatch):
     """An empty fixtures folder (no golden store), for a test that writes its own. Ask for it by name: the real
