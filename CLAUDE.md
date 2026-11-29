@@ -82,7 +82,8 @@ checks them live). Two sessions run at once (`MARGIN_MAX_RUNS`), so the order is
    false at n = 0) and `x_squared` / `demo_x_squared_fixed` (dividing by x needs x ≠ 0).
 3. Go back to the live proof: every line verified.
 
-A stored proof only matches if its lines are exactly as stored, with all spaces ignored (so a cleanly read photo of a stored proof matches too). Anything else goes to the
+A stored proof only matches if its lines are exactly as stored, with all spaces ignored and a keyboard hyphen counting as a minus sign (so a cleanly read
+photo of a stored proof matches too). Anything else goes to the
 model and waits behind the live proof. Nothing else may call the model while the live proof runs: keep template
 hints. Proofs by cases are not supported: avoid them.
 
