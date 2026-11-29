@@ -26,7 +26,8 @@ else:
     _CANDIDATES = [config.REPO_DIR / "handwritten_notes" / "test_set"]
     _CANDIDATES += [p / "handwritten_notes" / "test_set" for p in config.REPO_DIR.parents[:3]]
 TEST_SET = next((p for p in _CANDIDATES if p.is_dir()), _CANDIDATES[0])
-FIXTURES = config.FIXTURES_DIR / "transcriptions"
+# The repo's own typed fixtures. Not config.FIXTURES_DIR: the test suite points that at a temporary folder.
+FIXTURES = config.BACKEND_DIR / "fixtures" / "transcriptions"
 
 COMPARE_IDS = ["fc2_sgt_w3_q2", "fc2_notes_w3_hanoi", "dst_lgt_w1_q2"]
 

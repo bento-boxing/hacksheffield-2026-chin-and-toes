@@ -502,7 +502,11 @@ def test_test_set_has_every_handwritten_fixture():
     ts = _test_set()
     if not ts.is_dir():
         pytest.skip("handwritten_notes/test_set/ is not on this machine")
-    for f in sorted((config.FIXTURES_DIR / "transcriptions").glob("*.json")):
+    from tests.vision_eval import FIXTURES
+
+    fixtures = sorted(FIXTURES.glob("*.json"))
+    assert len(fixtures) >= 10  # never pass vacuously
+    for f in fixtures:
         d = json.loads(f.read_text(encoding="utf-8"))
         if d["source"]["pdf"]:
             crops = sorted((ts / d["id"]).glob("page*.png"))
