@@ -1,5 +1,5 @@
 {
-  "session_id": "s-dd97cae1",
+  "session_id": "s-9549dff7",
   "student_id": "local",
   "state": "done",
   "message": "",
@@ -166,8 +166,8 @@
   },
   "escalations": [
     {
-      "id": "e-6ea3545d",
-      "session_id": "s-dd97cae1",
+      "id": "e-f15a7c25",
+      "session_id": "s-9549dff7",
       "step": 5,
       "trigger": "student_dispute",
       "status": "offered",
@@ -177,8 +177,9 @@
       "mailto": null,
       "eml": null,
       "ta_note": null,
-      "created_at": "2026-11-29T02:41:22Z",
-      "updated_at": "2026-11-29T02:41:22Z"
+      "ta_hint": null,
+      "created_at": "2026-11-29T04:18:57Z",
+      "updated_at": "2026-11-29T04:18:57Z"
     }
   ],
   "progress": null,
@@ -186,9 +187,9 @@
   "budget": {
     "actions_used": 2,
     "actions_max": 12,
-    "seconds_used": 37.2,
+    "seconds_used": 29.2,
     "seconds_max": 600.0
   },
-  "created_at": "2026-11-29T02:40:45Z",
-  "updated_at": "2026-11-29T02:41:22Z"
+  "created_at": "2026-11-29T04:18:28Z",
+  "updated_at": "2026-11-29T04:18:57Z"
 }

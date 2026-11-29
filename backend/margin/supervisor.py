@@ -1040,6 +1040,8 @@ class Supervisor:
 
     @staticmethod
     def _open_escalation_for(s: Session, n: int) -> EscalationRecord | None:
+        """The line's escalation in this check that blocks a new one: offered, opened, sent, or denied (the TA has
+        answered and the verdict stands). A resolved one does not block: the line is accepted."""
         return next((e for e in s.escalations if e.step == n and e.run == s.run
                      and e.status not in ("resolved", "stale")), None)
 
@@ -1125,7 +1127,7 @@ class Supervisor:
                 for e in x.escalations:
                     if e.status == "sent":
                         e.status, e.updated_at = "stale", store.now_iso()
-                    if e.status in ("stale", "resolved"):
+                    if e.status in ("stale", *store.DECIDED):
                         kept.append(e)
                 x.escalations = kept
 
@@ -1291,7 +1293,7 @@ class Supervisor:
                 s = store.mutate(sid, apply)
                 msg = f"offer {s.escalations[-1].id} created ({trig})"
             elif trig:
-                if disputed and message and not existing.student_message:
+                if disputed and message and not existing.student_message and existing.status in ("offered", "opened"):
                     def add_msg(x: Session) -> None:
                         x.escalation(existing.id).student_message = message
                     s = store.mutate(sid, add_msg)
@@ -1377,7 +1379,7 @@ class Supervisor:
             e = self._require_escalation(s, eid)
             if e.status == "offered" or e.draft is None:
                 raise ApiError(409, "Please open and read the email before sending it.")
-            if e.status in ("sent", "resolved", "stale"):
+            if e.status in ("sent", "stale", *store.DECIDED):
                 return e
             address = ((to if to is not None else e.to) or config.TA_EMAIL).strip()
             entry = dict(by="student", decision="send", agent="escalation", action="handoff(draft)",
@@ -1428,7 +1430,7 @@ class Supervisor:
         items = []
         for s in store.all_sessions():
             for e in s.escalations:
-                if e.status not in ("sent", "resolved", "stale"):
+                if e.status not in ("sent", "stale", *store.DECIDED):
                     continue
                 st = s.step(e.step) if e.run == s.run else None
                 items.append({"id": e.id, "session_id": s.id, "student_id": s.student_id, "title": s.title,
@@ -1440,7 +1442,7 @@ class Supervisor:
 
     def ta_detail(self, eid: str) -> dict:
         s, e = self._find_escalation(eid)
-        if e.status not in ("sent", "resolved", "stale"):
+        if e.status not in ("sent", "stale", *store.DECIDED):
             raise ApiError(404, "There is no such escalation.")  # the TA never sees what the student has not sent
         if e.run != s.run or s.result is None or s.step(e.step) is None:
             raise ApiError(409, "The student has changed this proof since sending this question.")
@@ -1452,53 +1454,108 @@ class Supervisor:
         return {"escalation": e.public(), "session_id": s.id, "title": s.title, "context": s.context,
                 "claim": s.claim, "steps": s.public_result()["steps"], "view": view.model_dump()}
 
-    def override(self, eid: str, note: str) -> dict:
-        """TA checkpoint: a note is required, and only a sent escalation of the current run can be resolved."""
+    @staticmethod
+    def _require_decidable(s: Session, e: EscalationRecord) -> None:
+        """The 409s shared by override and deny: only a sent escalation, on the proof as it was checked, can be
+        decided, and only once."""
+        if e.status in store.DECIDED:
+            raise ApiError(409, "This escalation has already been answered.")
+        if e.status == "stale":
+            raise ApiError(409, "The student has changed this proof since sending this question.")
+        if e.status != "sent":
+            raise ApiError(409, "The student has not sent this escalation yet.")
+        if e.run != s.run or s.state != "done" or s.result is None or s.step(e.step) is None:
+            raise ApiError(409, MSG["rechecking"])
+
+    def override(self, eid: str, note: str | None = None) -> dict:
+        """The TA accepts the line. Only a sent escalation of the current run can be resolved; the note is optional
+        (none: the line's reason is "Accepted by your TA.")."""
         note = (note or "").strip()
-        if not note:
-            raise ApiError(400, "Please write a note for the student explaining the decision.")
         s, _ = self._find_escalation(eid)
         with store.lock(f"actions:{s.id}"):
             s = self.load(s.id)
             e = s.escalation(eid)
-            if e.status == "resolved":
-                raise ApiError(409, "This escalation is already resolved.")
-            if e.status == "stale":
-                raise ApiError(409, "The student has changed this proof since sending this question.")
-            if e.status != "sent":
-                raise ApiError(409, "The student has not sent this escalation yet.")
-            if e.run != s.run or s.state != "done" or s.result is None or s.step(e.step) is None:
-                raise ApiError(409, MSG["rechecking"])
+            self._require_decidable(s, e)
             run = s.run
             entry = dict(by="ta", decision="override", agent="escalation", action=f"apply_override(step {e.step})",
-                         observed=f"escalation {eid} sent, TA note given",
-                         why=f"the TA accepted line {e.step} with a note")
+                         observed=f"escalation {eid} sent, TA note {'given' if note else 'not given'}",
+                         why=f"the TA accepted line {e.step}" + (" with a note" if note else ""))
             before = s.result
+            # escalation.apply_override requires a note; without one, accept with a placeholder and set the reason
+            # to exactly "Accepted by your TA." below
+            call_note = note or "This step is fine."
             try:
-                r = self.call(s.id, "escalation", "apply_override", self.agents.apply_override, before, e.step, note,
-                              timeout=self.agent_timeout, state=s.state, expect=CheckResult)
+                r = self.call(s.id, "escalation", "apply_override", self.agents.apply_override, before, e.step,
+                              call_note, timeout=self.agent_timeout, state=s.state, expect=CheckResult)
                 new = r.value
                 if [x.step for x in new.steps] != [x.step for x in before.steps]:
                     raise AgentFailed("invalid", ValueError("override changed the steps"), r.seconds, r.stats)
                 entry.update(source="code", seconds=r.seconds, message="")
             except AgentFailed as f:
-                new = fallback_override(before, e.step, note, self.agents.reason_for)
+                new = fallback_override(before, e.step, call_note, self.agents.reason_for)
                 entry.update(source="fallback", outcome="fallback", message=f"apply_override {f.summary()}; ",
                              raw=f.raw())
+            if not note:
+                for st in new.steps:
+                    if st.step == e.step:
+                        st.reason = "Accepted by your TA."
             freed = [x.step for x in before.steps if e.step in x.depends_on]
+            dropped: list[int] = []
 
             def apply(x: Session) -> None:
                 self._same_run(x, run)
                 x.result = new
                 x.ladders.pop(e.step, None)
                 y = x.escalation(eid)
-                y.status, y.ta_note, y.updated_at = "resolved", note, store.now_iso()
+                y.status, y.ta_note, y.ta_hint, y.updated_at = "resolved", note or None, None, store.now_iso()
+                # offers not sent yet on lines the override fixed (a problem before, plainly verified now) go, as a
+                # re-check would drop them; a dispute on a line that was fine all along stays
+                was_fine = {st.step for st in before.steps if st.status == "verified" and not st.depends_on}
+                fine = {st.step for st in new.steps if st.status == "verified" and not st.depends_on} - was_fine
+                kept = []
+                for other in x.escalations:
+                    if other.id != eid and other.status in ("offered", "opened") and other.step in fine:
+                        dropped.append(other.step)
+                        continue
+                    kept.append(other)
+                x.escalations = kept
 
             s = store.mutate(s.id, apply)
             entry["message"] += (f"line {e.step} accepted; lines {freed} no longer depend on it; "
-                                 f"proved_under now {new.proved_under}")
+                                 f"proved_under now {new.proved_under}"
+                                 + (f"; unsent offers on lines {sorted(set(dropped))} dropped" if dropped else ""))
             self._log(s.id, **entry)
             self.events.emit(s.id, s.state, "escalation", "end", f"Your TA accepted line {e.step}.")
+            return self.ta_detail(eid)
+
+    def deny(self, eid: str, note: str | None, hint: str | None = None) -> dict:
+        """The TA keeps margin's verdict, with a reason (required) and an optional hint. The line is untouched:
+        status, reason, counterexample, passes_with, depends_on and the hints revealed so far. No agent, no Lean."""
+        note = (note or "").strip()
+        if not note:
+            raise ApiError(400, "Please write a note for the student explaining why the verdict stands.")
+        hint = (hint or "").strip() or None
+        s, _ = self._find_escalation(eid)
+        with store.lock(f"actions:{s.id}"):
+            s = self.load(s.id)
+            e = s.escalation(eid)
+            self._require_decidable(s, e)
+            run = s.run
+
+            def apply(x: Session) -> None:
+                self._same_run(x, run)
+                y = x.escalation(eid)
+                if y.status != "sent":
+                    raise ApiError(409, "This escalation has already been answered.")
+                y.status, y.ta_note, y.ta_hint, y.updated_at = "denied", note, hint, store.now_iso()
+
+            s = store.mutate(s.id, apply)
+            self._log(s.id, by="ta", decision="deny", agent=None, source="code",
+                      observed=f"escalation {eid} sent, TA note given" + (", with a hint" if hint else ""),
+                      why=f"the TA kept margin's verdict on line {e.step}",
+                      message=f"line {e.step} unchanged; the TA's note" + (" and hint" if hint else "")
+                              + " shown to the student")
+            self.events.emit(s.id, s.state, "escalation", "end", f"Your TA answered your question on line {e.step}.")
             return self.ta_detail(eid)
 
     # ------------------------------------------------------------ memory and log views

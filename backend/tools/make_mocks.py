@@ -35,6 +35,8 @@ DEMO = json.loads((BACKEND / "fixtures/transcriptions/demo_q1iii_tidy.json").rea
 FLAG = "This says T(n), but the lines around it use T(n+1). Please check what you wrote."
 TA_NOTE = "k = 1 only happens for n = 2, and T(3) = 2 ≤ 2 log₂ 3 holds. Fine, but say so in the proof."
 DISPUTE = "k = 1 only happens when n = 2, and I checked T(3) separately."
+DENY_NOTE = "Line 5 uses the hypothesis at k = 1 when n = 2, where it does not hold."  # docs/api.md's example
+DENY_HINT = "What is k when n = 2?"
 FIXED_PROOF = BACKEND / "fixtures/transcriptions/demo_q1iii_fixed.json"
 FIXED_GOLDEN = BACKEND / "fixtures/proofs/demo_q1iii_fixed.json"
 TYPO_LINES = list(DEMO["lines"])
@@ -172,6 +174,13 @@ def run(base: str, hints_mode: str) -> Story:
         ok(c.post(f"/sessions/{other}/steps/6/hint"))
     st.got["stuck_resting"] = st.timed("stuck on line 6 (rests on 5)",
                                        lambda: ok(c.post(f"/sessions/{other}/steps/6/stuck")))
+    # the TA keeps the verdict on that dispute (deny), with the reason and a hint
+    deid = st.got["dispute"]["escalations"][-1]["id"]
+    ok(c.post(f"/sessions/{other}/escalations/{deid}/open"))
+    ok(c.post(f"/sessions/{other}/escalations/{deid}/send"))
+    st.got["deny"] = st.timed("TA deny", lambda: ok(c.post(f"/ta/escalations/{deid}/deny",
+                                                           json={"note": DENY_NOTE, "hint": DENY_HINT})))
+    st.got["denied"] = st.timed("denied session", lambda: ok(c.get(f"/sessions/{other}")))
     if FIXED_GOLDEN.exists():
         fx = json.loads(FIXED_PROOF.read_text(encoding="utf-8"))
         fsid = ok(c.post("/sessions", json={"lines": fx["lines"], "context": fx["context"],
@@ -252,6 +261,8 @@ def write(st: Story) -> None:
     put("get_ta_escalation.json", g["ta_view"])
     put("post_ta_override.json", g["override"])
     put("get_session_resumed.json", as_photo(g["resumed"]))
+    put("post_ta_deny.json", g["deny"])
+    put("get_session_denied.json", g["denied"])
     put("get_session_log.json", g["log"])
     put("get_student_patterns.json", g["patterns"])
     put("post_stuck_resting.json", as_photo(g["stuck_resting"]))

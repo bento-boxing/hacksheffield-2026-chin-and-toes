@@ -1,5 +1,5 @@
 {
-  "session_id": "s-44b3c411",
+  "session_id": "s-1cae7658",
   "student_id": "local",
   "state": "done",
   "message": "",
@@ -172,9 +172,9 @@
   "budget": {
     "actions_used": 2,
     "actions_max": 12,
-    "seconds_used": 44.2,
+    "seconds_used": 29.6,
     "seconds_max": 600.0
   },
-  "created_at": "2026-11-29T02:40:00Z",
-  "updated_at": "2026-11-29T02:40:45Z"
+  "created_at": "2026-11-29T04:17:58Z",
+  "updated_at": "2026-11-29T04:18:28Z"
 }

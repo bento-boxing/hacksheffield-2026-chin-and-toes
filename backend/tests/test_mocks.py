@@ -158,6 +158,13 @@ def run_story(tmp: Path, real_checker: bool) -> dict:
         for _ in range(3):
             c.post(f"/sessions/{chk['session_id']}/steps/6/hint")
         got["post_stuck_resting.json"] = c.post(f"/sessions/{chk['session_id']}/steps/6/stuck").json()
+        deid = got["post_dispute.json"]["escalations"][-1]["id"]
+        c.post(f"/sessions/{chk['session_id']}/escalations/{deid}/open")
+        c.post(f"/sessions/{chk['session_id']}/escalations/{deid}/send")
+        got["post_ta_deny.json"] = c.post(f"/ta/escalations/{deid}/deny",
+                                          json={"note": "Line 5 uses the hypothesis at k = 1 when n = 2.",
+                                                "hint": "What is k when n = 2?"}).json()
+        got["get_session_denied.json"] = c.get(f"/sessions/{chk['session_id']}").json()
         if FIXED_GOLDEN.exists() and real_checker:
             fx = json.loads(FIXED_PROOF.read_text(encoding="utf-8"))
             agents.check_proof = checker.check_proof
@@ -240,9 +247,23 @@ def test_the_mocks_hold_what_the_real_checker_and_tutor_return(story_lean):
 
 
 def test_every_mock_is_covered():
-    expected = 24 + (1 if FIXED_GOLDEN.exists() else 0)  # 23 (or 24) in mocks/api plus week3_proof.json
+    expected = 26 + (1 if FIXED_GOLDEN.exists() else 0)  # 25 (or 26) in mocks/api plus week3_proof.json
     assert len(mock_files()) == expected
     assert ("get_session_fixed.json" in mock_files()) == FIXED_GOLDEN.exists()
+
+
+def test_the_deny_mocks_hold_the_ta_answer():
+    d = load("post_ta_deny.json")["escalation"]
+    assert d["status"] == "denied" and d["ta_note"] and d["ta_hint"] == "What is k when n = 2?"
+    s = load("get_session_denied.json")
+    e = next(x for x in s["escalations"] if x["id"] == d["id"])
+    assert e["status"] == "denied" and e["ta_note"] == d["ta_note"] and e["ta_hint"] == d["ta_hint"]
+    assert s["result"]["steps"][4]["status"] == "missing_condition"  # the verdict stands
+    for name in mock_files():  # ta_hint is on every escalation, null unless denied with a hint
+        data = json.loads((MOCKS / "api" / name).read_text(encoding="utf-8"))
+        for x in (data.get("escalations") or []) + ([data["escalation"]] if "escalation" in data else []):
+            if "draft" in x:  # a full escalation (the TA inbox items are a summary and carry no ta_hint)
+                assert "ta_hint" in x and (x["ta_hint"] is None or x["status"] == "denied"), name
 
 
 def test_the_no_model_mock_says_what_happened():

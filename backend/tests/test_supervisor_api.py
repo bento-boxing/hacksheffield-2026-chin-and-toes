@@ -105,7 +105,7 @@ def test_whole_flow_typed_to_resume(client, sup, parts):
     assert [i["id"] for i in inbox] == [eid] and inbox[0]["status_of_step"] == "missing_condition"
     d = client.get(f"/ta/escalations/{eid}").json()
     assert d["view"]["lean"] == "fake_prop_5" and len(d["view"]["hints_revealed"]) == 3
-    assert client.post(f"/ta/escalations/{eid}/override", json={"note": "   "}).status_code == 400  # needs a note
+    assert client.post(f"/ta/escalations/{eid}/deny", json={"note": "   "}).status_code == 400  # deny needs a note
     d = client.post(f"/ta/escalations/{eid}/override", json={"note": "T(3) checked directly. Fine."}).json()
     assert d["escalation"]["status"] == "resolved" and d["escalation"]["ta_note"] == "T(3) checked directly. Fine."
     assert client.post(f"/ta/escalations/{eid}/override", json={"note": "again"}).status_code == 409
