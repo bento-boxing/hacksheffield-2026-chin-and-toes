@@ -1,0 +1,180 @@
+/* Confirm screen (agent B). Uses tokens.css custom properties only. */
+
+.confirm-question {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.confirm-question > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+.confirm-question dt {
+  min-width: 8rem;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+}
+.confirm-question dd {
+  margin: 0;
+}
+
+.confirm-explain kbd {
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.confirm-flag-summary {
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
+}
+
+.confirm-lines {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.confirm-line {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-left: 5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition: border-color var(--duration) var(--ease);
+}
+.confirm-line.is-flagged {
+  border-color: var(--color-flag-border);
+  background: var(--color-flag-bg);
+}
+.confirm-line.is-unreadable {
+  background: var(--color-surface-sunken);
+  border-left-style: dashed;
+  border-left-color: var(--status-unreadable-border);
+}
+.confirm-line.is-unreadable .confirm-input {
+  color: var(--color-text-faint);
+  background: var(--color-surface-sunken);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-text-faint);
+}
+
+.confirm-number {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  margin-top: 0.2rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-weight: var(--weight-bold);
+}
+.confirm-line.is-flagged .confirm-number {
+  background: var(--color-flag-border);
+  color: var(--color-text);
+}
+
+.confirm-main {
+  flex: 1;
+  min-width: 0;
+}
+
+textarea.confirm-input {
+  /* textarea.input sets min-height: 5.5rem; a confirm box is one proof line, so it grows from one row. */
+  resize: none;
+  min-height: 2.75rem;
+  line-height: 1.45;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+}
+.confirm-input.is-empty {
+  border-style: dashed;
+}
+
+.confirm-callout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--color-surface);
+}
+
+.confirm-unreadable-note {
+  color: var(--status-unreadable-fg);
+}
+
+.confirm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.confirm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.confirm-toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+  min-width: 2rem;
+  justify-content: center;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+.icon-btn-danger:hover:not(:disabled) {
+  color: var(--color-error);
+  border-color: var(--status-false-border);
+}
+@media (max-width: 40rem) {
+  .icon-btn-label {
+    display: none;
+  }
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--color-border);
+}
+.confirm-actions p {
+  flex-basis: 100%;
+}

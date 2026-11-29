@@ -1,0 +1,121 @@
+/* Design tokens. Calm, projector-friendly, offline (system fonts only). Use these; don't hard-code colours. */
+:root {
+  /* Type */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-math: 'Cambria Math', Cambria, 'STIX Two Math', 'Times New Roman', Georgia, serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-md: 1.0625rem; /* body: large enough for a projector */
+  --text-lg: 1.25rem;
+  --text-xl: 1.625rem;
+  --text-2xl: 2.125rem;
+  --text-math: 1.1875rem;
+  --leading: 1.55;
+  --weight-normal: 400;
+  --weight-medium: 550;
+  --weight-bold: 700;
+
+  /* Spacing (4 px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  /* Shape */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --border-width: 1px;
+  --shadow-sm: 0 1px 2px rgb(20 30 50 / 0.06);
+  --shadow-md: 0 4px 16px rgb(20 30 50 / 0.08);
+  --shadow-lg: 0 12px 32px rgb(20 30 50 / 0.14);
+
+  /* Layout */
+  --content-width: 52rem;
+  --header-height: 3.75rem;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration: 180ms;
+
+  /* Neutrals (warm paper, ink) */
+  --color-bg: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #f0eee8;
+  --color-border: #dedad0;
+  --color-border-strong: #c4bfb2;
+  --color-text: #1f2328;
+  --color-text-muted: #5c6370;
+  --color-text-faint: #8a909a;
+
+  /* Brand / interactive */
+  --color-accent: #2f5bd3;
+  --color-accent-hover: #2349b3;
+  --color-accent-soft: #e6ecfb;
+  --color-accent-text: #ffffff;
+  --color-focus: #2f5bd3;
+
+  /* Feedback */
+  --color-error: #b42318;
+  --color-error-soft: #fdecea;
+  --color-warning: #9a5b00;
+  --color-warning-soft: #fff4dc;
+  --color-success: #1d7a46;
+  --color-success-soft: #e5f4ea;
+  --color-info: #3c5a78;
+  --color-info-soft: #e8eef5;
+
+  /* Status palette (docs/frontend-plan.md "Status design"). fg = text/icon, bg = fill, border = edge. */
+  --status-verified-fg: #1d7a46;
+  --status-verified-bg: #e3f3e8;
+  --status-verified-border: #9fd1b2;
+
+  --status-rests-fg: #4f7a62; /* muted green: valid, but rests on a problem line */
+  --status-rests-bg: #eef4f0;
+  --status-rests-border: #bcd3c4;
+
+  --status-false-fg: #b42318;
+  --status-false-bg: #fdeceb;
+  --status-false-border: #f0a8a2;
+
+  --status-missing-fg: #9a5b00; /* amber */
+  --status-missing-bg: #fff2d6;
+  --status-missing-border: #ecc06a;
+
+  --status-unjustified-fg: #9a5b00; /* amber outline */
+  --status-unjustified-bg: #ffffff;
+  --status-unjustified-border: #d9a441;
+
+  --status-assumption-fg: #4b5563; /* neutral grey */
+  --status-assumption-bg: #eef0f3;
+  --status-assumption-border: #cdd2d9;
+
+  --status-note-fg: #8a909a; /* de-emphasised */
+  --status-note-bg: transparent;
+  --status-note-border: #e1e3e7;
+
+  --status-unreadable-fg: #3c5a78; /* blue-grey */
+  --status-unreadable-bg: #e8eef5;
+  --status-unreadable-border: #b4c6d9;
+
+  --status-untranslated-fg: #3c5a78; /* blue-grey */
+  --status-untranslated-bg: #e8eef5;
+  --status-untranslated-border: #b4c6d9;
+
+  /* Line flags on the confirm screen */
+  --color-flag-bg: #fff6e0;
+  --color-flag-border: #e6b450;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration: 0ms;
+  }
+}
