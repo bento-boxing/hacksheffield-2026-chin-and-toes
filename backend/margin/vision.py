@@ -471,6 +471,7 @@ def convert_line(raw: str) -> tuple[str, list[str]]:
     """One reply line -> (plain Unicode text, notes). Notes say what the converter could not handle."""
     notes: list[str] = []
     t = _MATH_DELIMS.sub("", raw.strip())
+    t = re.sub(r"\*\*(.+?)\*\*", r"\1", t)  # Markdown bold (glm-ocr writes "**Base:**"); a lone * is kept
     # alignment markers from an aligned/align environment ("x &= 1", "&\le 2")
     t = re.sub(r"&\s*(?=[=<>≤≥≠]|\\(?:le|ge|leq|geq|neq|ne|approx|equiv|lt|gt)\b)", "", t)
     if "\\" in t or "^" in t or "_" in t:

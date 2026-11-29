@@ -473,6 +473,17 @@ def test_glm_ocr_replies_parse_to_lines():
     assert parse_reply(GLM_Q2) == [
         "Base case: n=1, 2HS=1", "nHS = ½(3.1²−1) = ½(3−1) = 1", "hence 2HS ≥ nHS",
         "Inductive step: Assume T(k) ≥ ½(3k²−k)", "T(k+1) = T(k) + (3(k+1)−2)", "≥ ½(3k²−k) + 3k+1"]
+    # recorded on fc2_lgt_w3_q1iii page 1: display maths, Markdown bold, \left\lceil ... \right\rceil
+    q1iii = (
+        "$$\\pi(n) \\leq 2 \\log_2 n \\quad \\forall n \\geq 2$$\n"
+        "**Base:** $\\pi(2) = \\pi\\left(\\left\\lceil \\frac{2+1}{3} \\right\\rceil\\right) + 1$$\n"
+        "$$= \\pi(1) + 1 = 1 + 1 = 2 \\quad (\\text{LHS})$$\n"
+        "hence, $\\left\\lceil \\frac{n+1}{3} \\right\\rceil \\leq \\frac{(n+1) + 2}{3}$."
+    )
+    assert parse_reply(q1iii) == [
+        "π(n) ≤ 2 log₂ n ∀ n ≥ 2", "Base: π(2) = π(⌈ (2+1)/3 ⌉) + 1", "= π(1) + 1 = 1 + 1 = 2 (LHS)",
+        "hence, ⌈ (n+1)/3 ⌉ ≤ ((n+1) + 2)/3."]
+    assert parse_reply("2 * 3 = 6\n**Inductive:** a * b") == ["2 * 3 = 6", "Inductive: a * b"]
     # nothing in these replies is left unconverted
     assert all(not notes for t, notes in vision.parse_reply_detailed(GLM_HANOI + "\n" + GLM_DST + "\n" + GLM_Q2))
 

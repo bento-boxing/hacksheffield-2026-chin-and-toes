@@ -43,9 +43,11 @@ SETTINGS: dict[str, dict] = {
     "unicode": {**_Q, "prompt": "unicode"},
     "json": {**_Q, "prompt": "json"},
     # glm-ocr
-    "glm_text": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False},
-    "glm_formula": {"model": "glm-ocr", "prompt": "ocr_formula", "prefill": False},
-    "glm_text_s3": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "strips": 3},
+    "glm_text": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "width": 800, "max_height": 1400},
+    "glm_formula": {"model": "glm-ocr", "prompt": "ocr_formula", "prefill": False, "width": 800,
+                    "max_height": 1400},
+    "glm_text_s3": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "strips": 3, "width": 800,
+                    "max_height": 1400},
     "glm_text_w1200": {"model": "glm-ocr", "prompt": "ocr_text", "prefill": False, "width": 1200,
                        "max_height": 2000},
     "glm_final": {"model": "glm-ocr"},  # its MODELS entry
@@ -153,7 +155,7 @@ def evaluate(fid: str, **settings) -> dict:
         "id": fid, "settings": settings, "source": tr.source, "pages": n_pages, "calls": len(calls),
         "model_seconds": round(model_s, 1), "s_per_page": round(model_s / n_pages, 1),
         "output_tokens": sum(c.output_tokens for c in calls), "prompt_tokens": sum(c.prompt_tokens for c in calls),
-        "cached": all(c.cached for c in calls), "wall": round(wall, 1),
+        "cached": bool(calls) and all(c.cached for c in calls), "wall": round(wall, 1),
         **sc, "lines": [{"n": ln.n, "text": ln.text, "flag": ln.flag, "page": ln.page} for ln in tr.lines],
         "ref": ref,
     }
