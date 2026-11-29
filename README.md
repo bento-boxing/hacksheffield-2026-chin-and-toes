@@ -55,8 +55,8 @@ to any state of the example proof.
 ### 2. The full app (the dev container)
 
 **What you need:** Docker, VS Code with the Dev Containers extension, about 20 GB of disk, and
-[Ollama](https://ollama.com) running on the host machine. It was built and tested on a laptop with 16 GB of RAM
-and no graphics card.
+[Ollama](https://ollama.com) running on the host machine. It was built and tested on a Linux laptop with 16 GB
+of RAM and no graphics card. **On Windows, follow [Steps 1 to 3 as changed for Windows](#on-windows) below.**
 
 **Step 1: get the two models** (on the host, once; about 8 GB):
 
@@ -94,6 +94,67 @@ itself; check its Ports panel if the page says it cannot reach the checker).
 **To try it:** on the "Type it" tab press "Use the example question" and then check the proof. Line 5 comes back
 as "only holds when n ≥ 3". On the "Photo" tab the same link fills in the question for a handwritten proof that
 the sum of the first n odd numbers is n².
+
+### On Windows
+
+The container is the same Linux container as above, so the app behaves the same. What changes is how you open it,
+where Ollama is, and how much memory Docker gets. Set up this way on Windows 11 with Docker Desktop (WSL 2) and 16 GB of RAM.
+
+**Before you start:** install the Ollama Windows app and pull the two models (Step 1 above, in PowerShell). Start
+Docker Desktop and leave it running (closing its window is fine; quitting it stops the container). It does not
+start by itself after a restart unless you turn on "Start Docker Desktop when you sign in".
+
+**Step 2 on Windows: clone the repository into a container volume.** Do not use "Reopen in Container" on a
+folder on the C: drive. Docker reads Windows folders slowly, so the first-time mathlib download into `lean/.lake`
+can run for most of an hour without finishing, and Lean stays slow afterwards. It would also replace the
+Windows `node_modules` in that folder with Linux ones.
+
+1. In VS Code, run **Dev Containers: Clone Repository in Container Volume…** with
+   `https://github.com/bento-boxing/hacksheffield-2026-chin-and-toes` and pick your branch.
+2. The first attempt stops with `invalid mount config for type "bind": bind source path does not exist`. That is
+   expected: `devcontainer.json` mounts `.devcontainer` read-only from a folder on the host, and a volume has no
+   such folder. Fix the cloned copy by pasting this into PowerShell:
+
+   ```powershell
+   $vol = docker volume ls -q --filter name=hacksheffield-2026-chin-and-toes-
+   @'
+   set -e
+   cd /w/hacksheffield-2026-chin-and-toes
+   f=.devcontainer/devcontainer.json
+   sed -i "s|source=\${localWorkspaceFolder}/.devcontainer,target=\${containerWorkspaceFolder}/.devcontainer,type=bind|source=$VOL,target=\${containerWorkspaceFolder}/.devcontainer,type=volume,volume-subpath=hacksheffield-2026-chin-and-toes/.devcontainer|; s|http://172.17.0.1:11434|http://host.docker.internal:11434|" $f
+   git -c safe.directory='*' update-index --skip-worktree $f
+   chown -R 1000:1000 .
+   grep -nE 'containerWorkspaceFolder}/.devcontainer|"MODEL_URL"' $f
+   '@ | docker run -i --rm -e VOL=$vol -v "${vol}:/w" mcr.microsoft.com/devcontainers/base:bookworm bash -c 'sed ''1s/^\xef\xbb\xbf//; s/\r$//'' | bash'
+   ```
+
+   It prints two lines, the new `.devcontainer` mount and `"MODEL_URL": "http://host.docker.internal:11434"`.
+   It changes only the copy inside the volume: `.devcontainer` is still mounted read-only, from the volume instead
+   of the host; the container finds Ollama on Windows; the files belong to the container's user; and git ignores
+   the edited `devcontainer.json`, so it is never committed over the Linux setting. If you have cloned more than
+   once, `docker volume ls` lists several volumes; set `$vol` to the one you want.
+3. Open the container from **Remote Explorer → Dev Volumes → hacksheffield-2026-chin-and-toes**. Do not run
+   "Clone Repository in Container Volume" again, which makes a new clone without the fix. The first start runs
+   `post-create.sh` as on Linux, including the several-GB mathlib download, which is much quicker into the volume.
+
+**Step 3 on Windows: start the backend with one Lean check at a time.** Docker Desktop gives its Linux VM half of
+the machine's memory (about 7.6 GB of 16), and one Lean run maps about 4 GB:
+
+```
+cd backend && MARGIN_GOLDEN=1 MARGIN_MAX_RUNS=1 .venv/bin/uvicorn main:app --port 8000
+```
+
+The interface starts as in Step 3 above. The models are not part of that memory: they run in Ollama on Windows,
+and Ollama uses a graphics card if it finds one (check with `ollama ps` while a proof is being translated).
+`smoke_model.py` (below) confirms the container can reach it.
+
+**Git on Windows.** The volume holds its own clone, separate from any checkout on your C: drive; the two only
+meet through GitHub, so push from one and pull in the other. Committing from inside the container is simplest.
+The repository stores Unix line endings: a Windows checkout usually shows them as Windows line endings, and git
+converts them back when you commit (`.gitattributes` keeps shell scripts Unix-only, so they run in the
+container). Don't copy `node_modules` or `backend/.venv` between Windows and the container, as each is built for
+its own system (both are ignored by git). Windows also treats `File.ts` and `file.ts` as the same name, so don't
+rename a file by changing only its capitals.
 
 ### Check that it works
 
