@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import config, guard, llm
+from . import config, guard, lean_runner, llm
 from .lean_runner import HEADER, run_lean
 from .schemas import Line, ProofSpec, StepSpec, Variable
 
@@ -995,7 +995,9 @@ def _student_numbers(text: str) -> Counter:
     return Counter(re.findall(r"\d+", t))
 
 
-def _model_numbers(lean: str) -> Counter | None:
+def _model_sides(lean: str) -> list[str] | None:
+    """The sides of the model's statement as the student's chain a = b = c: [a, b, c]. None if a conjunct does not
+    have exactly one relation."""
     s = re.sub(r"Real\.logb\s+\d+", "log", lean)
     s = re.sub(r"\(([^()]+) \+ (\d+)\) / (\d+)",  # (x + 2) / 3 is how the sheet writes ⌈x/3⌉
                lambda m: f"({m.group(1)}) / {m.group(3)}" if int(m.group(2)) == int(m.group(3)) - 1 else m.group(0), s)
@@ -1009,29 +1011,124 @@ def _model_numbers(lean: str) -> Counter | None:
             sides.append(b)  # a = b ∧ b = c is the student's a = b = c: b counts once
         else:
             sides += [a, b]
-    return Counter(re.findall(r"\d+", " ".join(_strip_casts(x) for x in sides)))
+    return sides
 
 
-def faithfulness_problem(text: str, lean: str) -> str | None:
-    """Silent rewrites: the model's statement (as it wrote it, before any clean-up) must use the same number
-    literals as the student's line, with or without its heading and its reasons ("since …"). Lines about LHS/RHS
-    and ∀-statements (an induction hypothesis gains the claim's bound) are not compared."""
+def _side_numbers(side: str) -> Counter:
+    return Counter(re.findall(r"\d+", _strip_casts(side)))
+
+
+def _model_numbers(lean: str) -> Counter | None:
+    sides = _model_sides(lean)
+    return None if sides is None else _side_numbers(" ".join(sides))
+
+
+def _numbers_phrase(c: Counter) -> str:
+    nums = sorted(c.elements(), key=lambda x: (int(x), x))
+    if len(nums) == 1:
+        return f"the number {nums[0]}"
+    return "the numbers " + ", ".join(nums[:-1]) + f" and {nums[-1]}"
+
+
+def _difference(want: Counter, got: Counter, subject: str = "it", past: bool = False) -> str:
+    """What the statement has that the line does not, and the reverse, in words for the repair call."""
+    extra, missing = got - want, want - got
+    parts = []
+    if extra:
+        parts.append(f"{'added' if past else 'adds'} {_numbers_phrase(extra)}, which the line does not have")
+    if missing:
+        parts.append(f"{'left' if past else 'leaves'} out {_numbers_phrase(missing)}, which the line has")
+    return f"{subject} " + " and ".join(parts)
+
+
+def _student_sides(text: str) -> list[str]:
+    t = _QUANT_PHRASE.sub(" ", text)
+    spans = _relation_spans(t)
+    cuts = [0] + [p for sp in spans for p in sp] + [len(t)]
+    return [t[cuts[i] : cuts[i + 1]].strip(" .;,") for i in range(0, len(cuts), 2)]
+
+
+def _distance(a: Counter, b: Counter) -> int:
+    return sum(((a - b) + (b - a)).values())
+
+
+def _mismatch(variants: list[tuple[str, Counter]], got: Counter, lean: str) -> str:
+    """The specific difference between the student's line and the statement: side by side where the two chains
+    line up ("where the line has `k² + 2k`, the statement has `k ^ 2 + 2 * k + 1`: it adds the number 1"),
+    otherwise number by number. Uses the reading of the line (with or without heading/reasons) closest to it."""
+    text, want = min(variants, key=lambda v: _distance(got, v[1]))
+    sides, theirs = _model_sides(lean) or [], _student_sides(text)
+    if len(sides) == len(theirs) > 1:
+        pairs = [(a, b) for a, b in zip(theirs, sides) if _student_numbers(a) != _side_numbers(b)]
+        if pairs and all(a for a, _ in pairs):
+            return "; ".join(f"where the line has `{a}`, the statement has `{b}`: "
+                             + _difference(_student_numbers(a), _side_numbers(b)) for a, b in pairs)
+    return f"the statement does not use the same numbers as the line: {_difference(want, got)}"
+
+
+def _faithfulness_variants(text: str, lean: str) -> tuple[Counter, list[tuple[str, Counter]]] | None:
+    """(the statement's numbers, the readings of the line with their numbers), or None if not compared."""
     if re.search(r"\b(LHS|RHS)\b", text) or lean.lstrip().startswith(("∀", "∃")):
         return None
     got = _model_numbers(lean)
     if got is None:
         return None
-    variants = []
+    variants: list[tuple[str, Counter]] = []
     t = _strip_remarks(text)
-    for h in {t, re.sub(r"^[A-Za-z][^:()]*:\s*", "", t)}:
-        variants.append(_student_numbers(h))
+    for h in sorted({t, re.sub(r"^[A-Za-z][^:()]*:\s*", "", t)}):
+        variants.append((h, _student_numbers(h)))
         src = _chain_source(h)
         if src:
-            variants.append(_student_numbers(src))
-    if got in variants:
+            variants.append((src, _student_numbers(src)))
+    return got, variants
+
+
+def faithfulness_problem(text: str, lean: str) -> str | None:
+    """Silent rewrites: the model's statement (as it wrote it, before any clean-up) must use the same number
+    literals as the student's line, with or without its heading and its reasons ("since …"). Lines about LHS/RHS
+    and ∀-statements (an induction hypothesis gains the claim's bound) are not compared.
+
+    The problem names the difference (which side, which numbers), so the repair call knows what to undo."""
+    found = _faithfulness_variants(text, lean)
+    if found is None:
         return None
-    return ("this statement does not use the same numbers as the student's line. State exactly what is written, "
-            "term by term, without simplifying or correcting anything")
+    got, variants = found
+    if any(got == c for _, c in variants):
+        return None
+    return (f"this statement does not say what the student's line says: {_mismatch(variants, got, lean)}. "
+            "The student may have made a mistake on this line: that is for the checker to find. State exactly what "
+            "is written, term by term, without simplifying or correcting anything, even if it is wrong")
+
+
+def faithfulness_note(n: int, text: str, lean: str) -> str:
+    """For a fresh translation of an unfaithful line: that it is to be kept as written, mistake included, and which
+    numbers the rejected translation added or left out. No Lean (it would steer the model back to it) and no
+    fragment of the line: measured 29 Nov, naming "`k² + 2k`" made the model translate only that part of the line
+    and drop its second relation, while this wording kept the whole line and the slip."""
+    found = _faithfulness_variants(text, lean)
+    what = ""
+    if found:
+        got, variants = found
+        want = min((c for _, c in variants), key=lambda c: _distance(got, c))
+        what = _difference(want, got, "an earlier translation", past=True) if want != got else ""
+    return (f"Line {n} may have a mistake in it. Translate all of it exactly as written, every relation and every "
+            "term, keeping the mistake" + (f": {what}." if what else "."))
+
+
+def code_check(binders: str, statements: dict[str, str], trace: list | None = None, *,
+               claim: str | None = None) -> tuple[str | None, dict[str, str]]:
+    """The part of `compile_check` that needs no Lean: guard, binder check (when `claim` is given) and lint.
+    Same return shape as `compile_check`."""
+    b_problem = guard.validate_binders(binders) or (check_binders(binders, claim) if claim is not None else None)
+    if b_problem:
+        _log(trace, "binders_rejected", reason=b_problem)
+        return f"binders: {b_problem}", {k: "binders rejected" for k in statements}
+    errors: dict[str, str] = {}
+    for k, s in statements.items():
+        p = guard.validate_lean_prop(s) or lint(s)
+        if p:
+            errors[k] = p
+    return None, errors
 
 
 def compile_check(binders: str, statements: dict[str, str], trace: list | None = None, *,
@@ -1042,15 +1139,9 @@ def compile_check(binders: str, statements: dict[str, str], trace: list | None =
     "3", ...). Each statement is its own top-level `example`, so an error stays with its statement.
     Raises LeanUnavailable if Lean is missing, times out or crashes without messages.
     """
-    errors: dict[str, str] = {}
-    b_problem = guard.validate_binders(binders) or (check_binders(binders, claim) if claim is not None else None)
-    if b_problem:
-        _log(trace, "binders_rejected", reason=b_problem)
-        return f"binders: {b_problem}", {k: "binders rejected" for k in statements}
-    for k, s in statements.items():
-        p = guard.validate_lean_prop(s) or lint(s)
-        if p:
-            errors[k] = p
+    b_err, errors = code_check(binders, statements, trace, claim=claim)
+    if b_err:
+        return b_err, errors
     to_run = {k: s for k, s in statements.items() if k not in errors}
     src = HEADER + CHECK_PRELUDE
     first = src.count("\n") + 1
@@ -1165,24 +1256,87 @@ def _assemble(lines, expanded, kinds, binders, goal, leans, claim, attempts, not
     )
 
 
+def _retranslate(ns: list[int], rejected: dict[int, str], binders: str, texts: dict[int, str], context: str,
+                 claim: str, trace) -> dict[int, str]:
+    """One model call with the full prompt for just lines `ns`, under fixed binders, each with a note on what the
+    rejected translation changed. The lines above a slip make the model expect what the line "should" say; on its
+    own the line is translated as written (the supervisor's retry showed this, 29 Nov). Earlier "Put k = e" lines
+    are sent too, so the definitions can be substituted. Returns {n: lean} as the model wrote it."""
+    last = max(ns)
+    defs = [n for n, t in texts.items() if n < last and n not in ns and _DEF_WORD.search(t)
+            and re.search(r"[A-Za-z]\w*\s*=", t)]
+    numbered = sorted([(n, texts[n]) for n in ns + defs])
+    messages = build_messages(context, claim, numbered)
+    messages[-1]["content"] += (
+        f"\nThe binders are fixed: {binders}\nTranslate only lines {', '.join(str(n) for n, _ in numbered)}. "
+        "Reply with the same binders and goal.\n" + "\n".join(faithfulness_note(n, texts[n], rejected[n]) for n in ns))
+    reply = _call("lean_repair", messages, FORMALISE_SCHEMA, num_predict_for(len(numbered)), trace)
+    out = {}
+    for st in _steps_of(reply or {}):
+        lean = _clean_lean(st.get("lean"))
+        if st["n"] in ns and lean and st.get("kind") != "note":
+            out[st["n"]] = lean
+    return out
+
+
 def _repair_loop(binders, goal, leans, kinds, texts, context, claim, state, trace, real=False, unfaithful=None):
     """Compile-check, then repair failures, unfaithful and missing statements with the model calls left (at most
-    MAX_MODEL_CALLS in all). Returns (binders, goal, leans, only_defs). Statements that still fail are dropped."""
+    MAX_MODEL_CALLS in all). Returns (binders, goal, leans, only_defs). Statements that still fail are dropped.
+
+    When an unfaithful or missing statement already makes a repair call certain, the first Lean run is put off
+    until after that call: the code-only checks (guard, binders, lint) still run first so their problems go into
+    the same call, and Lean then checks everything once, repaired statements included. Nothing is returned without
+    a Lean run on the statements as they are."""
     only_defs: dict[int, tuple[str, str]] = {}
     unfaithful = dict(unfaithful or {})
+    retranslated: set[str] = set()  # lines that had their one fresh translation
+    first = True
     while True:
         statements = {str(n): s for n, s in leans.items()}
         if goal:
             statements["goal"] = goal
-        b_err, errs = compile_check(binders, statements, trace, claim=claim)
-        errs = {**{k: v for k, v in unfaithful.items() if k in statements}, **errs}
         missing = sorted(n for n, k in kinds.items() if k in ("claim", "assumption") and n in texts
                          and n not in leans and n not in only_defs)
+        repair_certain = bool(missing or any(k in statements for k in unfaithful))
+        lean_checked = not (first and repair_certain and state["calls"] < MAX_MODEL_CALLS and lean_runner.ANSWERED)
+        first = False
+        if lean_checked:
+            b_err, code_errs = compile_check(binders, statements, trace, claim=claim)
+        else:
+            b_err, code_errs = code_check(binders, statements, trace, claim=claim)
+            _log(trace, "lean_deferred", reason="a repair call is needed anyway: Lean checks after it")
+        named = {k: v for k, v in unfaithful.items() if k in statements}
+        # a binders error marks every statement "binders rejected": a line's own problem says more
+        errs = {**code_errs, **named} if b_err else {**named, **code_errs}
         if not b_err and not errs and not missing:
             return binders, goal, leans, only_defs
         if state["calls"] >= MAX_MODEL_CALLS:
             break
         failing = list(statements) if b_err else list(errs)
+        # Unfaithful lines first: a fresh translation of just those lines, away from the lines around them.
+        again = [] if b_err else sorted(int(k) for k in unfaithful if k in statements and k not in code_errs
+                                        and k not in retranslated)
+        if again:
+            state["calls"] += 1
+            retranslated.update(str(n) for n in again)
+            before = (binders, goal, dict(leans))
+            got = _retranslate(again, {n: statements[str(n)] for n in again}, binders, texts, context, claim, trace)
+            for n, nl in got.items():
+                leans[n] = nl
+                problem = faithfulness_problem(texts.get(n, ""), nl)
+                if problem:
+                    unfaithful[str(n)] = problem
+                else:
+                    unfaithful.pop(str(n), None)
+            binders, goal, leans, defs = _types(real, binders, goal, leans, texts)
+            only_defs.update(defs)
+            if (binders, goal, leans) == before and not [k for k in failing if k not in retranslated] and not missing:
+                _log(trace, "repair_no_change")
+                break
+            continue
+        if not missing and all(k in retranslated for k in failing):
+            break  # only lines a fresh translation could not keep faithful: a repair of the same text will not
+        failing = [k for k in failing if k not in retranslated or k in code_errs]
         msg = [f"Binders: {binders}"]
         if b_err:
             msg.append(f"Binders error: {b_err}")
@@ -1220,6 +1374,9 @@ def _repair_loop(binders, goal, leans, kinds, texts, context, claim, state, trac
         if (binders, goal, leans) == before:  # the repair changed nothing: another identical call is pointless
             _log(trace, "repair_no_change")
             break
+    if not lean_checked:  # the repair call failed or changed nothing: Lean has not seen these statements yet
+        b_err, errs = compile_check(binders, statements, trace, claim=claim)
+        errs = {**{k: v for k, v in unfaithful.items() if k in statements}, **errs}
     # Out of calls: drop what still fails.
     if b_err:
         return None, None, {}, only_defs
@@ -1373,6 +1530,11 @@ def _reformalise(lines, expanded, context, claim, only_steps, previous: ProofSpe
         lean = _clean_lean(st.get("lean"))
         if st["n"] in sent and lean and st.get("kind") != "note":
             raw[st["n"]] = lean
+    # The same guard as in `formalise`, on the model's own text: a corrected line never reaches the checker.
+    unfaithful = sorted(n for n, s in raw.items() if n in want and faithfulness_problem(texts.get(n, ""), s))
+    if unfaithful:
+        _log(trace, "unfaithful", lines=unfaithful)
+        raw = {n: s for n, s in raw.items() if n not in unfaithful}
     nat_fns = nat_function_names(previous.binders)
     fixed, _ = substitute_definitions({n: fix_rounding(s, nat_fns) for n, s in raw.items()},
                                       bound_names(previous.binders), texts)

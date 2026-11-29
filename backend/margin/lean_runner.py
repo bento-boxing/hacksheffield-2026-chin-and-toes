@@ -19,6 +19,11 @@ from .locks import slot
 # autoImplicit is off so a statement that forgets a binder is an error, not a silent "for all k".
 HEADER = "import Mathlib\n\nset_option autoImplicit false\nset_option linter.unusedVariables false\n\n"
 
+# True once a run in this process has finished in time with an answer (a clean run or Lean's own messages), e.g.
+# the server's warm-up. The Lean agent only puts a compile check after a repair call when Lean is known to work,
+# so a missing or broken Lean never costs a model call first.
+ANSWERED = False
+
 
 @dataclass
 class LeanMessage:
@@ -48,6 +53,7 @@ class LeanRun:
 
 def run_lean(source: str, timeout: float = 180) -> LeanRun:
     """Write `source` to a temporary file in the Lean project and check it with `lake env lean --json`."""
+    global ANSWERED
     fd, path = tempfile.mkstemp(prefix="check_", suffix=".lean", dir=config.LEAN_DIR)
     start = time.perf_counter()
     try:
@@ -75,6 +81,8 @@ def run_lean(source: str, timeout: float = 180) -> LeanRun:
                 if line.strip():
                     raw.append(line)
         run.raw = "\n".join(raw)
+        if run.exit_code == 0 or run.messages:
+            ANSWERED = True
         return run
     finally:
         os.unlink(path)
