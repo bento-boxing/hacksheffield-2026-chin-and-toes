@@ -21,8 +21,7 @@ function statsFor(t: AgentTotals, golden: number): Stat[] {
     n('Lean runs', t.lean_runs),
     n('retries', t.retries),
     n('critic rejections', t.critic_rejections),
-    n('cache hits', t.cache_hits),
-    n('golden hits', golden),
+    n('stored translations', golden),
     n('fallbacks', t.fallbacks),
   ]
 }
@@ -71,7 +70,7 @@ export default function AgentCards({ log }: { log: RunLog }) {
             <li key={name} className="obs-agent">
               <Header name={name} />
               <dl className="obs-stats">
-                {statsFor(t, golden).map((s) => (
+                {statsFor(t, golden).filter((s) => !s.zero).map((s) => (
                   <div key={s.label} className={`obs-stat${s.zero ? ' obs-stat-zero' : ''}`}>
                     <dt>{s.label}</dt>
                     <dd>{s.value}</dd>

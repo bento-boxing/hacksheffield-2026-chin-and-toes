@@ -28,6 +28,7 @@ export default function StartScreen() {
   const [title, setTitle] = useState('')
   const [context, setContext] = useState('')
   const [claim, setClaim] = useState('')
+  const [claimMissing, setClaimMissing] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
   const lines = splitLines(typed)
@@ -36,6 +37,7 @@ export default function StartScreen() {
   const useExample = () => {
     setContext(DEMO_CONTEXT)
     setClaim(DEMO_CLAIM)
+    setClaimMissing(false)
     setTitle(DEMO_CLAIM)
     if (mode === 'typed') setTyped(DEMO_LINES.join('\n'))
     setFormError(null)
@@ -46,6 +48,12 @@ export default function StartScreen() {
     if (action.busy) return
     if (!ready) {
       setFormError(mode === 'photo' ? 'Add at least one photo of your proof first.' : 'Type at least one line first.')
+      return
+    }
+    if (claim.trim() === '') {
+      setClaimMissing(true)
+      setFormError(null)
+      document.getElementById('start-claim')?.focus()
       return
     }
     setFormError(null)
@@ -133,7 +141,7 @@ export default function StartScreen() {
 
         <fieldset className="start-question stack">
           <legend>
-            The question <span className="faint small">(optional)</span>
+            The question
           </legend>
           <p className="small muted">
             Don't have it to hand?{' '}
@@ -143,7 +151,9 @@ export default function StartScreen() {
             {mode === 'typed' && ' (fills in the example proof too)'}
           </p>
           <label className="field">
-            Definitions
+            <span>
+              Definitions <span className="faint small">(if the question gives any)</span>
+            </span>
             <textarea
               className="input line-text"
               rows={2}
@@ -154,14 +164,27 @@ export default function StartScreen() {
             />
           </label>
           <label className="field">
-            What you're proving
+            <span>
+              What you're proving <span className="faint small">(required)</span>
+            </span>
             <input
-              className="input line-text"
+              id="start-claim"
+              className={`input line-text${claimMissing ? ' input-invalid' : ''}`}
               value={claim}
               disabled={action.busy}
+              aria-required="true"
+              aria-invalid={claimMissing}
               placeholder="e.g. T(n) ≤ 2 log₂ n for all n ≥ 2"
-              onChange={(e) => setClaim(e.target.value)}
+              onChange={(e) => {
+                setClaim(e.target.value)
+                if (e.target.value.trim() !== '') setClaimMissing(false)
+              }}
             />
+            {claimMissing && (
+              <span className="field-error" role="alert">
+                Required
+              </span>
+            )}
           </label>
           <label className="field">
             Title

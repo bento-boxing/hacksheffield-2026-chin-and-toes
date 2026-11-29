@@ -619,18 +619,27 @@ class Supervisor:
     def run(self, sid: str) -> None:
         """The plan/act/observe loop for one session, until it rests or the budget is used up."""
         # The wall clock starts when the run starts in the worker, not when it was queued.
-        store.mutate(sid, lambda x: setattr(x.budget, "started_at", time.time()))
-        for turn in range(1, MAX_TURNS + 1):
+        def started(x: Session) -> None:
+            x.budget.started_at, x.budget.ended_at = time.time(), None
+        store.mutate(sid, started)
+        try:
+            for turn in range(1, MAX_TURNS + 1):
+                s = store.load(sid)
+                o = observe(s)
+                d = plan(o)
+                if d.stops:
+                    self._rest(s, o, d, turn)
+                    return
+                self._act(s, o, d, turn)
             s = store.load(sid)
-            o = observe(s)
-            d = plan(o)
-            if d.stops:
-                self._rest(s, o, d, turn)
-                return
-            self._act(s, o, d, turn)
-        s = store.load(sid)
-        self._rest(s, observe(s), Decision("stop_budget", f"the loop reached its hard limit of {MAX_TURNS} turns"),
-                   MAX_TURNS + 1)
+            self._rest(s, observe(s),
+                       Decision("stop_budget", f"the loop reached its hard limit of {MAX_TURNS} turns"), MAX_TURNS + 1)
+        finally:
+            # The budget's clock stops with the run: time spent waiting for the student is not the run's time.
+            try:
+                store.mutate(sid, lambda x: setattr(x.budget, "ended_at", time.time()))
+            except Exception:  # noqa: BLE001 - a damaged session file is reported elsewhere
+                pass
 
     def _rest(self, s: Session, o: Observation, d: Decision, turn: int) -> None:
         sid = s.id
@@ -1369,8 +1378,8 @@ class Supervisor:
                 return e
             address = ((to if to is not None else e.to) or config.TA_EMAIL).strip()
             entry = dict(by="student", decision="send", agent="escalation", action="handoff(draft)",
-                         observed=f"escalation {eid} opened, draft reviewed",
-                         why="the student has seen the draft: hand it to their mail app")
+                         observed=f"question about line {e.step} ready",
+                         why="the student pressed Confirm send")
             try:
                 r = self.call(sid, "escalation", "handoff", self.agents.handoff, e.draft, address,
                               timeout=self.agent_timeout, state=s.state)
@@ -1379,7 +1388,7 @@ class Supervisor:
                         or not value[0].startswith("mailto:")):
                     raise AgentFailed("invalid", TypeError("handoff did not return (mailto, eml)"), r.seconds, r.stats)
                 mailto, eml = value  # the .eml is served exactly as the escalation module wrote it (UTF-8 text)
-                entry.update(source="code", seconds=r.seconds, message="mailto link and .eml made")
+                entry.update(source="code", seconds=r.seconds, message="in the TA's inbox")
             except AgentFailed as f:
                 if f.kind == "error" and isinstance(f.error, NotImplementedError):
                     mailto, eml = fallback_handoff(e.draft, address)  # raises ApiError(400) on a bad address

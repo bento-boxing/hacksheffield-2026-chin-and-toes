@@ -13,16 +13,47 @@ export const AGENT_INFO: Record<AgentName, AgentInfo> = {
     title: 'Supervisor',
     role: 'Orchestrates the run: observes, decides the next step, enforces the step budget.',
   },
-  vision: { title: 'Vision', role: 'Reads the handwriting into numbered lines, verbatim.' },
-  lean: { title: 'Lean', role: 'Turns each line into Lean, with a plain-English readback.' },
+  vision: { title: 'Handwriting reader', role: 'Reads the handwriting into numbered lines, verbatim.' },
+  lean: { title: 'Lean translator', role: 'Turns each line into Lean, with a plain-English readback.' },
   checker: {
-    title: 'Checker',
+    title: 'Lean checker',
     role: 'Runs Lean on every step. Deterministic code, not AI.',
     deterministic: true,
   },
   tutor: { title: 'Tutor', role: 'Writes the hint ladder; a critic rejects hints that give the fix away.' },
-  escalation: { title: 'Escalation', role: "Sends the line to the TA's inbox once the student confirms." },
-  memory: { title: 'Memory', role: 'Tracks which kinds of mistake this student makes.' },
+  escalation: { title: 'TA helper', role: "Sends the line to the TA's inbox once the student confirms." },
+  memory: { title: 'Pattern memory', role: 'Tracks which kinds of mistake this student makes.' },
+}
+
+/** The supervisor's and the people's decisions, in words (the log's own names are internal). */
+const DECISION_LABEL: Record<string, string> = {
+  read: 'Read the photo',
+  wait_for_student: 'Wait for the student',
+  confirm: 'Lines confirmed',
+  formalise: 'Turn the lines into Lean',
+  reformalise: 'Retry the lines that were not translated',
+  golden: 'Use the stored translation',
+  check: 'Check every line with Lean',
+  remember: 'Update the mistake patterns',
+  offer_escalation: 'Offer to ask the TA',
+  finish: 'Finish',
+  stop_budget: 'Stop: budget used up',
+  fail: 'Stop: could not continue',
+  hint: 'Show a hint',
+  stuck: 'Still stuck',
+  dispute: 'Dispute the verdict',
+  send: 'Send to the TA',
+  override: 'Accept the line',
+  deny: 'Reply to the student',
+}
+
+export function decisionLabel(name: string): string {
+  return DECISION_LABEL[name] ?? name.replace(/_/g, ' ')
+}
+
+/** Entries the timeline leaves out: `open` is the first half of Confirm send, not a step of its own. */
+export function isShown(e: LogEntry): boolean {
+  return e.decision !== 'open'
 }
 
 export function agentTitle(name: AgentName): string {
