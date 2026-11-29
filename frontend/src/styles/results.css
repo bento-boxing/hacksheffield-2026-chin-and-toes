@@ -1,0 +1,269 @@
+/* Results screen, StepRow and SummaryBanner (agent B). Uses tokens.css custom properties only. */
+
+/* ---- Header ---- */
+.results-kicker {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.results-title {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+}
+.results-question {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.results-question > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+.results-question dt {
+  min-width: 7.5rem;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.results-question dd {
+  margin: 0;
+}
+
+.results-toolbar,
+.results-edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.results-steps {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.results-section-title {
+  font-size: var(--text-lg);
+  margin-top: var(--space-4);
+}
+.results-escalation:focus {
+  outline: 3px solid var(--color-focus);
+  border-radius: var(--radius-md);
+}
+
+/* ---- Summary banner ---- */
+.summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-color: var(--summary-border, var(--color-border));
+  background: var(--summary-bg, var(--color-surface));
+}
+.summary-good {
+  --summary-fg: var(--status-verified-fg);
+  --summary-bg: var(--status-verified-bg);
+  --summary-border: var(--status-verified-border);
+}
+.summary-partial {
+  --summary-fg: var(--status-missing-fg);
+  --summary-bg: var(--status-missing-bg);
+  --summary-border: var(--status-missing-border);
+}
+.summary-bad {
+  --summary-fg: var(--status-false-fg);
+  --summary-bg: var(--status-false-bg);
+  --summary-border: var(--status-false-border);
+}
+.summary-unknown {
+  --summary-fg: var(--status-unreadable-fg);
+  --summary-bg: var(--status-unreadable-bg);
+  --summary-border: var(--status-unreadable-border);
+}
+.summary-icon {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  border: 2px solid var(--summary-border, var(--color-border));
+  color: var(--summary-fg, var(--color-text));
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+.summary-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.summary-text {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  color: var(--color-text);
+}
+.summary-sub {
+  color: var(--color-text-muted);
+}
+
+/* ---- Step rows ---- */
+.step-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  scroll-margin: var(--space-6);
+}
+.step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.step-head .step-number {
+  flex: none;
+}
+.step-line {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-head .badge {
+  flex: none;
+  margin-top: 0.15rem;
+}
+.step-body {
+  padding-left: calc(2rem + var(--space-3));
+}
+
+.step-readback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: baseline;
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--color-readback-border);
+  background: var(--color-readback-bg);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.step-readback-label {
+  font-weight: var(--weight-medium);
+}
+.step-readback .line-text {
+  font-size: var(--text-md);
+  color: var(--color-text);
+}
+
+.step-reason {
+  color: var(--color-text);
+}
+
+.step-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.step-evidence-item {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: var(--border-width) solid;
+}
+.step-evidence-item dt {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+.step-evidence-item dd {
+  margin: 0;
+  font-size: var(--text-math);
+}
+.step-evidence-fails {
+  background: var(--status-false-bg);
+  border-color: var(--status-false-border);
+}
+.step-evidence-fails dt {
+  color: var(--status-false-fg);
+}
+.step-evidence-holds {
+  background: var(--status-verified-bg);
+  border-color: var(--status-verified-border);
+}
+.step-evidence-holds dt,
+.step-evidence-holds dd {
+  color: var(--status-verified-fg);
+}
+
+.step-tip {
+  color: var(--status-unjustified-fg);
+  font-weight: var(--weight-medium);
+}
+.step-rests {
+  color: var(--status-rests-fg);
+}
+.step-ours {
+  color: var(--status-unreadable-fg);
+}
+.step-escalation {
+  font-weight: var(--weight-medium);
+}
+.step-hints {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+}
+.step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Variants */
+.step-kind-rests {
+  background: var(--status-rests-bg);
+  border-left-style: double;
+  border-left-width: 6px;
+}
+.step-kind-note {
+  background: transparent;
+  box-shadow: none;
+  border-style: dashed;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+.step-kind-note .step-line {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+.step-kind-assumption {
+  background: var(--color-surface);
+}
+.step-kind-unreadable,
+.step-kind-translation_failed {
+  background: var(--status-unreadable-bg);
+}
+.step-kind-false,
+.step-kind-missing_condition {
+  box-shadow: var(--shadow-md);
+}
+
+@media (max-width: 40rem) {
+  .step-head {
+    flex-wrap: wrap;
+  }
+  /* Give the line a real width so a long badge wraps below it instead of squeezing it to one letter a row. */
+  .step-line {
+    flex: 1 1 12rem;
+  }
+  .step-head .badge {
+    margin-left: auto;
+  }
+  .step-body {
+    padding-left: 0;
+  }
+}
