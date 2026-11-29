@@ -1,11 +1,20 @@
 """Vision agent: photos of handwriting -> numbered lines. Spec: docs/backend-plan.md, part 3.
 
 Pipeline, per uploaded image (one model call per image, or per strip when `strips` > 1):
-  preprocess (Pillow: orientation, greyscale + autocontrast, resize) -> qwen3-vl:2b -> parse the reply
+  preprocess (Pillow: orientation, greyscale + autocontrast, resize) -> vision model -> parse the reply
   (strip LaTeX into plain Unicode maths) -> code heuristics add flags -> numbered `Line`s.
 
 The reader transcribes verbatim and never corrects maths. Doubt is never resolved here: a doubtful line gets a
 `flag` with the reason, and the student settles it at the confirm step.
+
+Models (config.VISION_MODEL; per-model settings in MODELS), measured on the 10-proof private test set:
+  - glm-ocr (RECOMMENDED): a 0.9B OCR model, fixed prompt "Text Recognition:", 1200 px wide. 89% of characters,
+    63% of lines exact (pooled). Never "corrected" a student's mistake in the pages read; its misreads are mostly
+    character-level (T as π on a page, LHS as 2HS, O as 0, ceilings as [ ]), which `misread_hints` flags.
+  - qwen3.5:4b: general 4B model with the LaTeX prompt. 89% / 63%, but its misreads change the maths plausibly
+    (≥ read as =, ceilings as floors, brackets moved) and it needs 1 GB more memory.
+  - qwen3-vl:2b (the first reader; still config's default until switched): 78% / 30%, and it silently corrects
+    or drops maths. Notes on it follow.
 
 Thinking: the `qwen3-vl:2b` tag is Qwen3-VL-2B-*Thinking* (Ollama renderer "qwen3-vl-thinking"). It ignores
 `"think": false` and the `/no_think` soft switch and writes a long <think> block before every answer. Ending the
@@ -13,12 +22,11 @@ conversation with an assistant turn that already holds an empty think block (`TH
 continue after it, so the model answers straight away (measured: 164 -> 10 output tokens on a one-line reply).
 It still sometimes writes a draft, a stray "</think>" and the answer again; `parse_reply` keeps the last part.
 
-Speed: Ollama resizes every image to about 1,100-1,200 prompt tokens whatever its pixel size (800x345, 800x1131
-and half-page strips all cost the same), so a page is ~20 s of prompt evaluation plus ~30 tokens/s of output.
-Measured on the shared CPU over the 15 test pages (model time per call, waiting for the slot excluded): mean
-45 s, median 43 s, 26-54 s for a normal page, and 95 s for the one page whose reply looped until `num_predict`
-(1200) stopped it. Strips double the cost.
-Accuracy on the 10-proof test set (whole page, unicode prompt): about 77% of characters, a third of lines exact.
+Speed: for qwen3-vl:2b Ollama resizes every image to about 1,100-1,200 prompt tokens whatever its pixel size;
+over the 15 test pages a read took a mean of 45 s (median 43 s; 95 s for a page that looped until
+`num_predict`). glm-ocr and qwen3.5:4b spend tokens in proportion to the image area (glm-ocr: ~1,330 per
+megapixel), so glm-ocr is about 10 s for a short page at 800 px, about 25 s at 1200 px, and up to ~100 s for a
+full A4 page at 1200 px. glm-ocr runs with a 4,096-token context, so its images are capped at `max_pixels`.
 """
 
 from __future__ import annotations
@@ -26,6 +34,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import re
 import statistics
 import time
@@ -82,23 +91,72 @@ LINES_SCHEMA = {
     },
     "required": ["lines"],
 }
+# OCR-specialised models take a fixed task prompt and ignore free-form instructions.
+PROMPTS["ocr_text"] = "Text Recognition:"
+PROMPTS["ocr_formula"] = "Formula Recognition:"
 DEFAULT_PROMPT = "unicode"  # best of latex / unicode / json on the three-proof comparison
 
-# Settings chosen by the evaluation (see the report on branch feat/vision); keyword arguments override them.
+# Settings for a model that is not in MODELS. Keyword arguments to read_images override any of them.
 DEFAULTS = {
-    "width": 800,  # resize so the image is at most this wide (px); image tokens grow with the area
+    "prompt": DEFAULT_PROMPT,  # a key of PROMPTS (or the prompt text itself)
+    "prefill": False,  # end with an assistant turn holding an empty <think> block (for thinking-only models)
+    "markdown": False,  # the model writes Markdown (**bold**), which the parser strips; never for other models,
+    #                     where "x ** 2" is a power
+    "width": 800,  # resize so the image is at most this wide (px)
     "max_height": 1400,  # and at most this tall; a tall page is scaled down further
+    "max_pixels": 0,  # and at most this many pixels in all (0 = no limit)
     "strips": 1,  # 1 = whole page in one call; n > 1 = cut into n horizontal strips at blank rows
     "grey": True,  # greyscale + autocontrast (coloured ink becomes dark grey)
     "num_predict": 1200,  # hard cap on reply tokens per call (a 20-line page is ~600)
 }
 
+# Per-model settings, chosen by the evaluation on the private test set (see the reports on branch feat/vision).
+# Looked up by exact name, then by the name before the ":" (so "glm-ocr:latest" and "glm-ocr:q8_0" match
+# "glm-ocr", and any qwen3-vl tag gets the qwen3-vl entry), ignoring case and surrounding spaces.
+MODELS: dict[str, dict] = {
+    # Qwen3-VL-2B-Thinking: ignores "think": false, so the empty think block is prefilled.
+    "qwen3-vl:2b": {"prompt": "unicode", "prefill": True},
+    # GLM-OCR (0.9B, F16): an OCR model with a fixed task prompt; not a thinking model. Writes LaTeX in $ ... $
+    # and Markdown bold. 1200 px wide read better overall than 800 (its image tokens grow with the area, ~1,330
+    # per megapixel, so ~2x the time); strips were worse. Its context is 4,096 tokens: 2.1 MP is ~2,800 image
+    # tokens, which leaves room for the prompt and a full 1,200-token reply (a 1200x1750 page).
+    "glm-ocr": {"prompt": "ocr_text", "markdown": True, "width": 1200, "max_height": 2000,
+                "max_pixels": 2_100_000},
+    # Qwen3.5-4B: hybrid thinking model that honours "think": false (llm.chat always sends it): no prefill
+    # (measured: the prefill changes nothing). Asked for LaTeX, which usually keeps fraction grouping; but on
+    # some pages it answers in plain Unicode anyway and loses it ("(n+1)+0/3" for ((n+1)+0)/3).
+    "qwen3.5:4b": {"prompt": "latex"},
+}
+
+log = logging.getLogger(__name__)
+
+
+def _base(name: str) -> str:
+    return name.split(":", 1)[0]
+
+
+def model_settings(model: str | None = None) -> dict:
+    """The settings for `model` (default: config.VISION_MODEL): its MODELS entry over DEFAULTS.
+
+    Exact name first, then the name before the ":"; case and surrounding spaces are ignored. A model with no
+    entry gets DEFAULTS, and a warning is logged."""
+    name = (model or config.VISION_MODEL).strip().lower()
+    table = {k.lower(): v for k, v in MODELS.items()}
+    entry = table.get(name)
+    if entry is None:
+        matches = [v for k, v in table.items() if _base(k) == _base(name)]
+        entry = matches[0] if matches else None
+    if entry is None:
+        log.warning("vision model %r has no settings in vision.MODELS; using the defaults", name)
+    return {**DEFAULTS, **(entry or {})}
+
 # ---------------------------------------------------------------- preprocessing
 
 
-def preprocess(data: bytes, *, width: int = 800, max_height: int = 1400, grey: bool = True) -> Image.Image:
+def preprocess(data: bytes, *, width: int = 800, max_height: int = 1400, grey: bool = True,
+               max_pixels: int = 0) -> Image.Image:
     """Decode, fix the camera orientation, optionally greyscale + autocontrast, and shrink to fit."""
-    return prepare(load(data), width=width, max_height=max_height, grey=grey)
+    return prepare(load(data), width=width, max_height=max_height, grey=grey, max_pixels=max_pixels)
 
 
 def load(data: bytes) -> Image.Image:
@@ -112,13 +170,16 @@ def load(data: bytes) -> Image.Image:
     return im.convert("RGB")
 
 
-def prepare(im: Image.Image, *, width: int = 800, max_height: int = 1400, grey: bool = True) -> Image.Image:
-    """Greyscale + autocontrast (optional) and shrink to fit `width` x `max_height`."""
+def prepare(im: Image.Image, *, width: int = 800, max_height: int = 1400, grey: bool = True,
+            max_pixels: int = 0) -> Image.Image:
+    """Greyscale + autocontrast (optional) and shrink to fit `width` x `max_height` and `max_pixels`."""
     if grey:
         g = ImageOps.grayscale(im)
         g = ImageOps.autocontrast(g, cutoff=1)
         im = g.convert("RGB")
     scale = min(1.0, width / im.width, max_height / im.height)
+    if max_pixels and im.width * im.height * scale * scale > max_pixels:
+        scale = (max_pixels / (im.width * im.height)) ** 0.5
     if scale < 1.0:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
     return im
@@ -198,6 +259,7 @@ _SYMBOLS = {
     r"\neg": "¬", r"\lnot": "¬", r"\land": "∧", r"\wedge": "∧", r"\lor": "∨", r"\vee": "∨",
     r"\therefore": "∴", r"\because": "∵", r"\implies": "⇒", r"\Rightarrow": "⇒", r"\rightarrow": "→",
     r"\to": "→", r"\Leftrightarrow": "⇔", r"\iff": "⇔", r"\leftarrow": "←", r"\Leftarrow": "⇐", r"\mapsto": "↦",
+    r"\angle": "∠", r"\triangle": "△", r"\square": "□",
     r"\infty": "∞", r"\sum": "Σ", r"\prod": "Π", r"\partial": "∂", r"\int": "∫",
     r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\Gamma": "Γ", r"\delta": "δ", r"\Delta": "Δ",
     r"\epsilon": "ε", r"\varepsilon": "ε", r"\zeta": "ζ", r"\eta": "η", r"\theta": "θ", r"\Theta": "Θ",
@@ -436,10 +498,18 @@ def latex_to_unicode(s: str) -> str:
 _MATH_DELIMS = re.compile(r"\$\$?|\\\(|\\\)|\\\[|\\\]")
 
 
-def convert_line(raw: str) -> tuple[str, list[str]]:
-    """One reply line -> (plain Unicode text, notes). Notes say what the converter could not handle."""
+# Markdown bold: "**" not touching a letter, digit or bracket on the outside, and hugging text on the inside.
+# So "**Base:**" is bold, but "x ** 2", "a**2 + b**2" and "2**(n+1)" are powers and stay as written.
+_BOLD = re.compile(r"(?<![\w)\]}])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w(\[{])")
+
+
+def convert_line(raw: str, markdown: bool = False) -> tuple[str, list[str]]:
+    """One reply line -> (plain Unicode text, notes). Notes say what the converter could not handle.
+    `markdown`: the model writes Markdown, so **bold** markers are removed (only then)."""
     notes: list[str] = []
     t = _MATH_DELIMS.sub("", raw.strip())
+    if markdown:
+        t = _BOLD.sub(r"\1", t)
     # alignment markers from an aligned/align environment ("x &= 1", "&\le 2")
     t = re.sub(r"&\s*(?=[=<>≤≥≠]|\\(?:le|ge|leq|geq|neq|ne|approx|equiv|lt|gt)\b)", "", t)
     if "\\" in t or "^" in t or "_" in t:
@@ -510,12 +580,12 @@ def parse_structured_detailed(text: str) -> list[tuple[str, list[str], bool]] | 
     return out
 
 
-def parse_reply(text: str) -> list[str]:
+def parse_reply(text: str, markdown: bool = False) -> list[str]:
     """The model's reply -> transcribed lines, in order. Removes fences, chatter and math delimiters only."""
-    return [t for t, _ in parse_reply_detailed(text)]
+    return [t for t, _ in parse_reply_detailed(text, markdown)]
 
 
-def parse_reply_detailed(text: str) -> list[tuple[str, list[str]]]:
+def parse_reply_detailed(text: str, markdown: bool = False) -> list[tuple[str, list[str]]]:
     """Like `parse_reply`, with the converter's notes for each line."""
     text = strip_thinking(text)
     text = re.sub(r"^```[a-zA-Z]*\s*$", "", text, flags=re.MULTILINE)
@@ -536,7 +606,7 @@ def parse_reply_detailed(text: str) -> list[tuple[str, list[str]]]:
         raws = [r[1:].lstrip() for r in raws]
     lines: list[tuple[str, list[str]]] = []
     for raw in raws:
-        t, notes = convert_line(raw)
+        t, notes = convert_line(raw, markdown)
         if t:
             lines.append((t, notes))
     # The model numbered its output "1. ", "2. ", ...: that numbering is ours, not the student's.
@@ -595,9 +665,86 @@ def neighbour_mismatch(lines: list[str], i: int, window: int = 6) -> str | None:
     return None
 
 
-def flag_lines(lines: list[str], doubt: list[bool] | None = None) -> list[str | None]:
+# ---- typical OCR misreads (seen from glm-ocr on the test set). Each hint asks the student what to check.
+
+_FUNC = re.compile(r"(?<![A-Za-zα-ωΑ-Ω])([A-Za-zα-ωΑ-Ω])\s?\(")
+# Greek letters that are normal as functions or operators in first-year proofs.
+_GREEK_OK = set("ΘΩωΣΠΔφ")
+_RELATIONS = set("=<>≤≥≠≈≡")
+_SCRIPT_CHARS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿᵏ"
+
+
+def context_functions(context: str) -> set[str]:
+    """Symbols the question applies like functions ("T(1) = 1, T(n) = ..." -> {"T"})."""
+    return {m.group(1) for m in _FUNC.finditer(context or "")}
+
+
+def _is_greek(ch: str) -> bool:
+    return "α" <= ch <= "ω" or "Α" <= ch <= "Ω"
+
+
+def misread_hints(lines: list[str], i: int, context_funcs: set[str] | None = None,
+                  med_len: float = 0.0) -> list[str]:
+    """Questions for the student about likely misreads on line i. Cheap pattern checks, no model.
+    `med_len`: the median length of the other lines."""
+    t = lines[i]
+    hints: list[str] = []
+    # A function-like symbol the question never uses (glm-ocr read every T on a page as π).
+    for sym in dict.fromkeys(m.group(1) for m in _FUNC.finditer(t)):
+        latin_upper = "A" <= sym <= "Z"
+        if not (_is_greek(sym) or latin_upper) or sym in _GREEK_OK or sym == "O":
+            continue
+        if context_funcs:
+            if sym not in context_funcs:
+                known = "/".join(sorted(f for f in context_funcs if "A" <= f <= "Z" or _is_greek(f))) or "a symbol from the question"
+                hints.append(f"Is this {sym} meant to be {known}? The question does not use {sym}")
+        elif _is_greek(sym):
+            others = [m.group(1) for ln in lines for m in _FUNC.finditer(ln) if "A" <= m.group(1) <= "Z"]
+            guess = max(set(others), key=others.count) if others else "a letter such as T"
+            hints.append(f"Is this {sym} meant to be {guess}?")
+    # O(n²) read as 0 (n²): a 0 applied to a bracket of maths right after a relation.
+    for m in re.finditer(r"[=<>≤≥≠]\s*0\s?\(([^()]{1,15})\)", t):
+        if not re.search(r"[A-Za-z]{3,}", m.group(1)):
+            hints.append("Is this 0 meant to be the letter O (big-O)?")
+            break
+    # c₁2ⁿ⁻¹ read as c₁, 2ⁿ⁻¹: a comma between a subscripted symbol and a power.
+    m = re.search(r"([A-Za-z][₀₁₂₃₄₅₆₇₈₉]+),\s*\d+[" + _SCRIPT_CHARS + "]", t)
+    if m:
+        hints.append(f"Is there really a comma after {m.group(1)}?")
+    # 3·1² read as 3.1²: a decimal point between a digit and a digit carrying a power.
+    m = re.search(r"(\d)\.(\d+)[" + _SCRIPT_CHARS + "]", t)
+    if m:
+        hints.append(f"Is the . in {m.group(0)} a multiplication dot (·)?")
+    # ℝ⁺ read as ℝᵗ: a number set raised to a letter.
+    m = re.search(r"([ℝℕℤℚℂ])([ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ])", t)
+    if m:
+        hints.append(f"Is {m.group(0)} meant to be {m.group(1)}⁺?")
+    # ⌈(n+1)/3⌉ read as [(n+1)/3]: square brackets around a fraction.
+    if re.search(r"\[[^\[\]]*/[^\[\]]*\]", t):
+        hints.append("Are these [ ] meant to be a ceiling ⌈ ⌉ or a floor ⌊ ⌋?")
+    # LHS read as 2HS, nHS, ∠HS, LMS.
+    m = re.search(r"(?<![A-Za-z])([A-Za-z0-9∠])\s?([HM])\s?S\b", t)
+    if m and (m.group(1) + m.group(2)) not in ("LH", "RH"):
+        hints.append(f"Is {m.group(0).replace(' ', '')} meant to be LHS or RHS?")
+    elif "∠" in t:
+        hints.append("Is ∠ meant to be the letter L?")
+    # ∀n read as ln n: "ln" where the rest of the proof uses log.
+    if re.search(r"(?<![A-Za-z])ln\b", t) and any("log" in ln for ln in lines) and not any(
+            re.search(r"(?<![A-Za-z])ln\b", ln) for j, ln in enumerate(lines) if j != i):
+        hints.append("Is this ln meant to be log, or ∀?")
+    # Two rows merged into one: a long line whose last chain of relations has two or more, with no word,
+    # comma or colon between them (a ≥ b ≥ c written across what were two rows).
+    chains = re.split(r"[,:;→⇒]|(?<![A-Za-z])[A-Za-z]{3,}(?![A-Za-z])", t)
+    if (med_len and len(t) >= 45 and len(t) >= 1.8 * med_len
+            and any(sum(ch in _RELATIONS for ch in c) >= 2 for c in chains)):
+        hints.append("Is this one line, or two lines run together?")
+    return hints
+
+
+def flag_lines(lines: list[str], doubt: list[bool] | None = None, context: str = "") -> list[str | None]:
     """One flag (or None) per line. Several reasons are joined with '; '."""
     doubt = doubt or [False] * len(lines)
+    funcs = context_functions(context)
     lengths = [len(t) for t in lines]
     med = statistics.median(lengths) if lengths else 0
     flags: list[str | None] = []
@@ -608,9 +755,11 @@ def flag_lines(lines: list[str], doubt: list[bool] | None = None) -> list[str | 
         b = unbalanced(t)
         if b:
             why.append(b)
-        odd = odd_characters(t.replace(DOUBT, ""))
+        odd = [c for c in odd_characters(t.replace(DOUBT, "")) if c != "∠"]  # ∠ gets its own question below
         if odd:
             why.append("unexpected character " + " ".join(odd))
+        others = lengths[:i] + lengths[i + 1:]
+        why += misread_hints(lines, i, funcs, statistics.median(others) if others else 0)
         m = neighbour_mismatch(lines, i)
         if m:
             why.append(m)
@@ -694,15 +843,17 @@ def colour_note(im: Image.Image) -> str | None:
 # ---------------------------------------------------------------- the agent
 
 
-def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str, structured: bool) -> llm.LLMReply:
+def _ask(png: bytes, prompt: str, num_predict: int, keep_alive: int | str, structured: bool,
+         model: str | None = None, prefill: bool = True) -> llm.LLMReply:
     messages = [
         # Images go on the user turn directly: llm.chat's `images=` would attach them to the last message,
-        # which here is the assistant prefill.
+        # which may be the assistant prefill.
         {"role": "user", "content": prompt, "images": [base64.b64encode(png).decode()]},
-        {"role": "assistant", "content": THINK_PREFILL},
     ]
+    if prefill:
+        messages.append({"role": "assistant", "content": THINK_PREFILL})
     return llm.chat(
-        config.VISION_MODEL,
+        model or config.VISION_MODEL,
         messages,
         role="vision",
         options={"num_predict": num_predict},
@@ -720,15 +871,26 @@ def read_images(
     strips: int | None = None,
     grey: bool | None = None,
     num_predict: int | None = None,
+    prefill: bool | None = None,
+    max_pixels: int | None = None,
+    markdown: bool | None = None,
+    model: str | None = None,
+    context: str = "",
 ) -> Transcription:
-    """Transcribe one proof from one or more page images (PNG or JPEG bytes), in order."""
+    """Transcribe one proof from one or more page images (PNG or JPEG bytes), in order.
+
+    The model is `model` or config.VISION_MODEL; its settings come from `model_settings`, and any keyword
+    argument given here overrides them. `context` (optional): the question's definitions and claim, as text; the
+    flags use it to spot symbols the page should not have (a π where the question defines T)."""
     start = time.perf_counter()
-    opt = {**DEFAULTS}
+    model = (model or config.VISION_MODEL).strip()
+    opt = model_settings(model)
     for k, v in (("width", width), ("max_height", max_height), ("strips", strips), ("grey", grey),
-                 ("num_predict", num_predict)):
+                 ("num_predict", num_predict), ("prompt", prompt), ("prefill", prefill),
+                 ("max_pixels", max_pixels), ("markdown", markdown)):
         if v is not None:
             opt[k] = v
-    prompt = prompt or DEFAULT_PROMPT
+    prompt = opt["prompt"]
     text_prompt = PROMPTS.get(prompt, prompt)  # a name from PROMPTS, or the prompt text itself
     structured = prompt == "json"
 
@@ -744,7 +906,8 @@ def read_images(
             note = colour_note(rgb)  # before greyscaling, which would hide the colour
             if note:
                 colour[p] = note
-            im = prepare(rgb, width=opt["width"], max_height=opt["max_height"], grey=opt["grey"])
+            im = prepare(rgb, width=opt["width"], max_height=opt["max_height"], grey=opt["grey"],
+                         max_pixels=opt["max_pixels"])
             for part in split_strips(im, opt["strips"]):
                 jobs.append((p, to_png(part)))
         except Exception:  # not an image, truncated upload, ...
@@ -758,7 +921,8 @@ def read_images(
         if p in failed:
             continue
         try:
-            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured)
+            reply = _ask(png, text_prompt, opt["num_predict"], 0 if k == len(jobs) - 1 else "2m", structured,
+                         model=model, prefill=opt["prefill"])
         except Exception:  # model server down, timeout, ...
             failed.add(p)
             continue
@@ -767,7 +931,7 @@ def read_images(
             continue
         got = parse_structured_detailed(reply.text) if structured else None
         if got is None:
-            got = [(t, n, False) for t, n in parse_reply_detailed(reply.text)]
+            got = [(t, n, False) for t, n in parse_reply_detailed(reply.text, opt["markdown"])]
         if reply.output_tokens and reply.output_tokens >= opt["num_predict"] and got:
             got = got[:-1]  # cut off at the token cap: the last line is incomplete
             stopped_pages.add(p)
@@ -784,7 +948,7 @@ def read_images(
         return _fallback(sorted(failed) or [1], start)
 
     texts = [r[0] for r in rows]
-    flags = flag_lines(texts, [r[3] for r in rows])
+    flags = flag_lines(texts, [r[3] for r in rows], context=context)
     lines: list[Line] = []
     for (t, p, notes, _), f in zip(rows, flags):
         unreadable = t.strip() in (DOUBT, "[unreadable]", "[illegible]")
