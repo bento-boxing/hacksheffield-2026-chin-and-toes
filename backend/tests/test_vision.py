@@ -195,7 +195,7 @@ def page(text_rows: int = 3) -> bytes:
 def test_read_images_numbers_lines_across_pages(monkeypatch):
     fake = FakeChat(["Base: $T(1) = 1$\n$2^1 - 1 = 1$", "$T(k+1) = 2T(k) + 1$"])
     monkeypatch.setattr(vision.llm, "chat", fake)
-    tr = vision.read_images([page(), page()])
+    tr = vision.read_images([page(), page()], model="qwen3-vl:2b")  # the model that needs the think prefill
     assert tr.source == "model"
     assert [(ln.n, ln.page, ln.text) for ln in tr.lines] == [
         (1, 1, "Base: T(1) = 1"),
@@ -204,7 +204,7 @@ def test_read_images_numbers_lines_across_pages(monkeypatch):
     ]
     # role, the vision model, thinking switched off by the prefill, images on the user turn, unload at the end
     for c in fake.calls:
-        assert c["role"] == "vision" and c["model"] == config.VISION_MODEL
+        assert c["role"] == "vision" and c["model"] == "qwen3-vl:2b"
         assert c["messages"][-1] == {"role": "assistant", "content": vision.THINK_PREFILL}
         assert c["messages"][0]["role"] == "user" and len(c["messages"][0]["images"]) == 1
         assert "images" not in c and c["options"]["num_predict"] > 0
@@ -438,11 +438,11 @@ def test_unknown_model_logs_a_warning(caplog):
     assert "mystery-vlm:1b" in caplog.text
 
 
-def test_default_model_is_unchanged():
+def test_default_model_is_the_recommended_reader():
     import os
 
     if not os.environ.get("MARGIN_VISION_MODEL"):
-        assert config.VISION_MODEL == "qwen3-vl:2b"
+        assert config.VISION_MODEL == "glm-ocr"  # chosen after the three-way comparison
 
 
 def _sent_image(call) -> Image.Image:

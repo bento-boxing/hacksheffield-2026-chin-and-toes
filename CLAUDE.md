@@ -21,7 +21,8 @@ What exists (details and requirements: `docs/backend-plan.md`; the HTTP contract
   the proof establishes (`reaches_claim`, `proved_under`).
 - `backend/margin/lean_agent.py`: confirmed lines → Lean statements with `qwen3:8b`, a compile check, up to two
   repairs. `MARGIN_GOLDEN=1` uses a stored formalisation for a known proof (`backend/fixtures/proofs/`).
-- `backend/margin/vision.py`: photos → numbered lines with `qwen3-vl:2b`, flags, fallback to typed input.
+- `backend/margin/vision.py`: photos → numbered lines with `glm-ocr` (the default since 29 Nov; `qwen3-vl:2b` and
+  `qwen3.5:4b` also supported), flags for likely misreads, fallback to typed input.
 - `backend/margin/tutor.py`: three hints per problem line, a code critic that rejects anything giving the fix
   away, deterministic template hints (the default), mistake types, practice questions.
 - `backend/margin/escalation.py`: escalation rules, the email to the TA (template), mailto/.eml hand-over,
@@ -42,9 +43,11 @@ Measured on the demo laptop (CPU only), so plan around these:
   start (25 s cold). Under load it can take over a minute.
 - **Formalise, live:** 2.5 to 3 minutes for 8 lines with `qwen3:8b`, plus up to two repairs. A fully live run
   of a short proof took 139 s end to end. With the stored formalisation it is instant.
-- **Handwriting:** `qwen3-vl:2b` takes about 45 s per page and gets about a third of lines exactly right on
-  full proofs; some misreads change the maths without a flag. Short, neat proofs read at 94-97%. **Plan the demo
-  around typed or pre-confirmed lines**; the confirm step is essential.
+- **Handwriting:** `glm-ocr` reads about 63% of lines exactly on full proofs from the test set (89% of
+  characters), 25-60 s per page, and never "corrected" a student's mistake; its errors are character misreads
+  (T read as π, O as 0, LHS as 2HS), most of which are now flagged on the confirm screen. Short, neat inductions
+  read with 0-2 lines to fix. Only tested on clean digital-ink exports, not phone photos. The confirm step is
+  essential; the main demo proofs use typed lines.
 - **Hints:** template hints are instant and better than the model's for the demo line. The model path takes
   12-40 s per attempt and is often rejected by the critic for working the answer out for the student.
 - **RAM:** both models loaded together take about 8 GB; one Lean run maps about 4 GB.

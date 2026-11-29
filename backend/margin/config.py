@@ -12,7 +12,9 @@ LEAN_DIR = Path(os.environ.get("MARGIN_LEAN_DIR", REPO_DIR / "lean"))
 # Ollama base URL. The dev container sets MODEL_URL.
 MODEL_URL = os.environ.get("MODEL_URL", "")
 TEXT_MODEL = os.environ.get("MARGIN_TEXT_MODEL", "qwen3:8b")
-VISION_MODEL = os.environ.get("MARGIN_VISION_MODEL", "qwen3-vl:2b")
+# glm-ocr read 63% of lines exactly on the test set (qwen3-vl:2b: 30%) and never "corrected" a student's
+# mistake. Chosen 29 Nov after a three-way comparison; see margin/vision.py.
+VISION_MODEL = os.environ.get("MARGIN_VISION_MODEL", "glm-ocr")
 
 # Sessions, memory and logs (ignored by git).
 DATA_DIR = Path(os.environ.get("MARGIN_DATA_DIR", BACKEND_DIR / "data"))
