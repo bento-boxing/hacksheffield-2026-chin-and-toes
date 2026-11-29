@@ -74,6 +74,8 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
   }, [lines])
 
   const recheck = session.result !== null
+  // "page N" under a line only helps when the upload had more than one page.
+  const multiPage = new Set(session.lines.map((l) => l.page).filter((p) => p !== null)).size > 1
   const failed = session.state === 'failed'
   const severities = lines.map(severityOf)
   const redCount = severities.filter((s) => s === 'red').length
@@ -193,12 +195,8 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
 
       <div className="confirm-explain stack-tight">
         <p>
-          <strong>Nothing is checked until you confirm.</strong>{' '}
-          {session.source === 'photo' && !recheck
-            ? 'This is how we read your photo. The reader can make mistakes, so fix anything that is not what you wrote.'
-            : 'Make sure each box holds one line of your proof, exactly as you mean it.'}
+          <strong>Nothing is checked until you confirm.</strong> Fix or delete anything that isn't what you wrote.
         </p>
-        <p className="muted small">Delete any line that is not part of your proof.</p>
         {redCount > 0 && (
           <p className="confirm-summary confirm-summary-red" role="note">
             <span aria-hidden="true">✗</span> We couldn’t make sense of {plural(redCount, 'line')}. Please type{' '}
@@ -282,7 +280,7 @@ export default function ConfirmScreen({ session, onSession }: ConfirmScreenProps
                       <span aria-hidden="true">✓</span> Checked by you
                     </span>
                   )}
-                  {line.page !== null && session.source === 'photo' && (
+                  {line.page !== null && session.source === 'photo' && multiPage && (
                     <span className="faint small">page {line.page}</span>
                   )}
                   <span className="spacer" />
