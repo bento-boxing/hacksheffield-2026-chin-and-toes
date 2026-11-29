@@ -1012,7 +1012,7 @@ class Supervisor:
                 offered.append((st.step, trig))
 
         too_many = len(offered) > MAX_LINE_OFFERS
-        lines_text = _lines_phrase([n for n, _ in offered])
+        lines_text = _lines_phrase([n for n, _ in offered]) if too_many else ""
 
         def apply(x: Session) -> None:
             if too_many:
@@ -1511,6 +1511,8 @@ class Supervisor:
 
 
 def _lines_phrase(ns: list[int]) -> str:
+    if not ns:
+        return ""
     if len(ns) == 1:
         return f"line {ns[0]}"
     return "lines " + ", ".join(str(n) for n in ns[:-1]) + f" and {ns[-1]}"

@@ -242,3 +242,21 @@ def test_a_golden_run_never_touches_the_model(parts, monkeypatch, no_model):
     assert c.post(f"/sessions/{sid}/escalations/{eid}/send").status_code == 200
     assert time.monotonic() - t0 < 15  # nothing waited for the model lock held by "the live session"
     assert all(e["model_calls"] == 0 for e in store.load(sid).log)
+
+
+# ---------------------------------------------------------------- found by the demo measurement
+
+
+def test_a_clean_proof_offers_nothing_without_an_error(client, sup):
+    sid = typed(client)
+    confirm(client, sid)
+    sup.wait(sid, 10)
+    e = entry(sid, "offer_escalation")
+    assert e["outcome"] == "ok" and e["message"] == "no offers needed"
+
+
+def test_lines_phrase():
+    from margin.supervisor import _lines_phrase
+
+    assert _lines_phrase([]) == "" and _lines_phrase([5]) == "line 5"
+    assert _lines_phrase([3, 4, 7]) == "lines 3, 4 and 7"
