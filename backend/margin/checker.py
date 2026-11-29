@@ -389,10 +389,12 @@ def reason_for(
     if status == "false":
         if inconsistent:
             return "This assumption cannot hold: it contradicts the lines above."
-        rel = f" It does hold with {relation} in place of =." if relation else ""
+        # No relation sentence here, even when Lean confirmed the line with ≤ or ≥ in place of =: on a line with
+        # a counterexample the mistake is usually something else (a dropped term), and the hint would steer the
+        # student towards the wrong edit. The TA sees it in detail.lean_message.
         if counterexample:
-            return f"This does not hold: {counterexample}.{rel}"
-        return f"This does not hold.{rel}"
+            return f"This does not hold: {counterexample}."
+        return "This does not hold."
     if status == "missing_condition":
         text = f"This only holds when {_pretty_condition(passes_with)}." if passes_with else \
             "This only holds under an extra condition."
@@ -1124,6 +1126,9 @@ class _Check:
             if d.tactic is not None and d.tactic not in TACTICS:
                 d.tactic = None
             deps = [orig[j] for j in self.depends.get(i, [])] if st == "verified" else []
+            if st == "false" and self.relation.get(i):  # for the TA only (see reason_for)
+                note = f"Lean confirmed it with {self.relation[i]} in place of =."
+                d.lean_message = note + ("\n" + d.lean_message if d.lean_message else "")
             results.append(StepResult(
                 step=s.step,
                 student_line=s.student_line,

@@ -636,3 +636,41 @@ def test_plain_arithmetic_base_case_reads_arithmetic():
     r = run(ProofSpec(**fx["spec"]))
     assert r.steps[0].reason == "Arithmetic."
     assert r.steps[0].status == "verified"
+
+
+# ---------------------------------------------------------------- demo fixtures match their transcriptions
+
+DEMO_FIXTURES = sorted(p.stem for p in PROOFS.glob("demo_*.json"))
+
+
+@pytest.mark.parametrize("fid", DEMO_FIXTURES)
+def test_demo_fixture_matches_its_transcription(fid):
+    fx = json.loads((PROOFS / f"{fid}.json").read_text())
+    tr = json.loads((PROOFS.parent / "transcriptions" / f"{fid}.json").read_text())
+    assert fx["lines"] == tr["lines"]
+    ignore = {"acceptable_until_log_support"}  # demo_q1iii_tidy: a note for before log support landed
+    assert fx["expected"] == [{k: v for k, v in e.items() if k not in ignore} for e in tr["expected"]]
+    assert fx["expected_summary"] == tr["expected_summary"]
+
+
+def test_every_demo_transcription_with_a_fixture_is_covered():
+    assert {"demo_q1iii_tidy", "demo_q1iii_fixed", "demo_consecutive_slip", "demo_consecutive_fixed",
+            "demo_x_squared_fixed"} <= set(DEMO_FIXTURES)
+    assert "demo_live_odd_sum" not in DEMO_FIXTURES  # must stay out of the golden store
+
+
+@pytest.mark.lean
+@lean
+def test_consecutive_slip_on_lean():
+    """'Does not reach the claim' holds only because the cascade cannot connect n(n+1) to (n+1)(n+2) without
+    line 3: a cascade change that flips it should fail here."""
+    fx = json.loads((PROOFS / "demo_consecutive_slip.json").read_text())
+    r = run(ProofSpec(**fx["spec"]))
+    s = {x.step: x for x in r.steps}
+    assert s[3].status == "false" and s[3].counterexample.startswith("n = 0:")
+    assert s[3].reason == "This does not hold: n = 0: left side is 2, right side is 0."
+    assert "in place of =" in (s[3].detail.lean_message or "")  # the relation stays visible to the TA
+    assert s[4].status == "verified" and s[4].depends_on == []
+    assert s[5].status == "verified" and s[5].depends_on == []
+    assert s[6].status == "verified" and s[6].depends_on == [3]
+    assert r.reaches_claim is False
