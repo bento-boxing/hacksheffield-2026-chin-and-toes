@@ -220,26 +220,12 @@ def coerce(cls: type[BaseModel], value: Any) -> BaseModel:
 # ---------------------------------------------------------------- the tool registry
 
 
-def _collapse(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def golden_lookup(lines: list[Line]) -> ProofSpec | None:
-    """A stored formalisation whose `lines` match the confirmed lines (fixtures/proofs/*.json), or None."""
-    want = [_collapse(ln.text) for ln in lines]
-    folder = config.FIXTURES_DIR / "proofs"
-    if not folder.is_dir():
-        return None
-    for path in sorted(folder.glob("*.json")):
-        try:
-            d = json.loads(path.read_text(encoding="utf-8"))
-            if [_collapse(t) for t in d.get("lines", [])] == want:
-                spec = ProofSpec.model_validate(d["spec"])
-                spec.source = "golden"
-                return spec
-        except (OSError, ValueError, KeyError):
-            continue
-    return None
+    """A stored formalisation whose `lines` match the confirmed lines, spacing aside (fixtures/proofs/*.json), or
+    None. The matching is the Lean agent's, so the two can never disagree about what counts as a stored proof."""
+    from . import lean_agent  # imported here: the Lean agent is one of the tools, not a dependency of this module
+
+    return lean_agent.golden_lookup(lines, config.FIXTURES_DIR / "proofs")
 
 
 @dataclass

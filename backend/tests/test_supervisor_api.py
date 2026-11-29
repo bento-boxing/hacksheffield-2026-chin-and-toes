@@ -272,6 +272,11 @@ def test_golden_lookup_reads_fixture_files(parts, fixtures_dir):
     (folder / "x.json").write_text(json.dumps({"id": "x", "lines": ["a   "], "spec": spec.model_dump()}))
     assert golden_lookup([store.Line(n=1, text=" a")]).source == "golden"
     assert golden_lookup([store.Line(n=1, text="b")]) is None
+    # spaces inside a line are ignored too, and the result carries the student's own text
+    (folder / "y.json").write_text(json.dumps({"id": "y", "lines": ["r(k) = 3ᵏ − 1"], "spec": spec.model_dump()}))
+    hit = golden_lookup([store.Line(n=1, text="r(k)=3ᵏ−1")])
+    assert hit.source == "golden" and hit.steps[0].student_line == "r(k)=3ᵏ−1"
+    assert golden_lookup([store.Line(n=1, text="r(k)=3ᵏ+1")]) is None
 
 
 def test_model_fallback_spec_tries_golden_first(parts):
