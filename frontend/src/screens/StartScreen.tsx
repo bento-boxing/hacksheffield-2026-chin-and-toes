@@ -131,7 +131,7 @@ export default function StartScreen() {
                 rows={9}
                 spellCheck={false}
                 disabled={action.busy}
-                placeholder={'e.g. Base case n = 2: …\nAssume … for all 2 ≤ k ≤ n.\n…'}
+                placeholder={'e.g. Base: T(1) = 1 = 1²\nAssume T(k) = k² for some k ≥ 1\n…'}
                 onChange={(e) => setTyped(e.target.value)}
               />
               <span className="field-hint">{lines.length > 0 ? plural(lines.length, 'line') : 'No lines yet'}</span>
@@ -159,7 +159,7 @@ export default function StartScreen() {
               rows={2}
               value={context}
               disabled={action.busy}
-              placeholder="e.g. T(1) = 1, T(n) = T(⌈n/3⌉) + 1"
+              placeholder="e.g. T(1) = 1, T(n+1) = T(n) + 2n + 1"
               onChange={(e) => setContext(e.target.value)}
             />
           </label>
@@ -174,7 +174,7 @@ export default function StartScreen() {
               disabled={action.busy}
               aria-required="true"
               aria-invalid={claimMissing}
-              placeholder="e.g. T(n) ≤ 2 log₂ n for all n ≥ 2"
+              placeholder="e.g. T(n) = n² for all n ≥ 1"
               onChange={(e) => {
                 setClaim(e.target.value)
                 if (e.target.value.trim() !== '') setClaimMissing(false)
@@ -192,7 +192,7 @@ export default function StartScreen() {
               className="input"
               value={title}
               disabled={action.busy}
-              placeholder="e.g. Week 3, Q1 (iii)"
+              placeholder="e.g. Sum of the first n odd numbers"
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
