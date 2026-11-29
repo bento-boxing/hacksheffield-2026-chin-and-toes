@@ -1,0 +1,31 @@
+{
+  "id": "demo_x_squared_fixed",
+  "role": "The 'x² = x so x = 1' proof with the missing condition stated: every line should verify.",
+  "source": {
+    "pdf": null,
+    "pages": [],
+    "region": "typed demo proof"
+  },
+  "context": "",
+  "claim": "If x² = x and x ≠ 0 then x = 1",
+  "lines": [
+    "Suppose x² = x and x ≠ 0.",
+    "Dividing both sides by x, x = 1."
+  ],
+  "known_issues": [],
+  "expected": [
+    {
+      "step": 1,
+      "status": "assumption"
+    },
+    {
+      "step": 2,
+      "status": "verified"
+    }
+  ],
+  "expected_summary": {
+    "reaches_claim": true,
+    "proved_under": []
+  },
+  "transcribed_by": "orchestrator"
+}

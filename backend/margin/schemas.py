@@ -83,8 +83,9 @@ class ProofSpec(BaseModel):
 
 
 # Vocabulary for StepDetail.tactic. "hypothesis" = applied an earlier line and discharged its conditions.
+# "prover" = a proof written by the small prover model and accepted by Lean (experimental, off by default).
 TACTICS = ("norm_num", "ring", "omega", "linarith", "nlinarith", "simp", "decide", "positivity", "field_simp",
-           "hypothesis", "cancel", "log")
+           "hypothesis", "cancel", "log", "prover")
 
 MistakeType = Literal[
     "hypothesis_out_of_range",  # missing_condition on a step that applies an earlier hypothesis
