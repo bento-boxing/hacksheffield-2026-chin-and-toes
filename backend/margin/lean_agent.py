@@ -1091,23 +1091,31 @@ def _short_error(msgs: list[str]) -> str:
 # ------------------------------------------------------------------ 7. golden store
 
 
-def _collapse(s: str) -> str:
-    return " ".join(s.split())
+def golden_key(s: str) -> str:
+    """What a stored proof's line is matched on: the text with every space removed. A handwriting reader writes
+    `r(k)=3ᵏ−1` where the stored line has `r(k) = 3ᵏ − 1`; nothing else is ignored (decided 29 Nov)."""
+    return "".join(s.split())
 
 
 def golden_lookup(lines: list[Line], golden_dir: Path | None = None) -> ProofSpec | None:
+    """The stored formalisation of the proof whose lines are these lines, spacing aside, or None. Each step's
+    `student_line` is the line as the student confirmed it, not the stored copy."""
     d = golden_dir or (config.FIXTURES_DIR / "proofs")
     if not d.is_dir():
         return None
-    want = [_collapse(l.text) for l in lines]
+    want = [golden_key(l.text) for l in lines]
     for f in sorted(d.glob("*.json")):
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        if [_collapse(t) for t in data.get("lines", [])] == want and "spec" in data:
+            if [golden_key(t) for t in data.get("lines", [])] != want or "spec" not in data:
+                continue
             spec = ProofSpec.model_validate(data["spec"])
-            return spec.model_copy(update={"source": "golden", "attempts": 0})
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if [st.step for st in spec.steps] != list(range(1, len(lines) + 1)):
+            continue
+        steps = [st.model_copy(update={"student_line": ln.text}) for st, ln in zip(spec.steps, lines)]
+        return spec.model_copy(update={"source": "golden", "attempts": 0, "steps": steps})
     return None
 
 
